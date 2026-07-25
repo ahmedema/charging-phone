@@ -40,6 +40,8 @@ const closeMobileMenu = () => {
 }
 
 const handleLogout = async () => {
+  localStorage.removeItem('charging_db_cache')
+  localStorage.removeItem('laundry_db_cache')
   await supabase.auth.signOut()
   router.push('/login')
 }
