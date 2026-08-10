@@ -144,14 +144,8 @@ const sendIndividualDebtReminder = (customer, prefix = '972') => {
 const sendIndividualDebtSms = (customer) => {
   if (customer.balance >= 0) return
 
-  const message = [
-    `مرحباً ${customer.name}،`,
-    ``,
-    `نود تذكيرك بوجود ديون مستحقة في نقطة شحن المبحوح.`,
-    `قيمة الدين الحالي: ${Math.abs(customer.balance)} ₪`,
-    ``,
-    `يرجى إرسال قيمة الدين على محفظة بال بي (PalPay) على الرقم: 0598811023`
-  ].join('%0A')
+  const debt = Math.abs(customer.balance)
+  const message = `تذكير: عليك دين ${debt}₪ بنقطة المبحوح. يرجى التحويل لمحفظة 0598811023`
 
   let targetNumber = ''
   if (customer.phone) {
@@ -159,8 +153,8 @@ const sendIndividualDebtSms = (customer) => {
   }
   
   const smsUrl = targetNumber 
-    ? `sms:${targetNumber}?body=${message}` 
-    : `sms:?body=${message}`
+    ? `sms:${targetNumber}?body=${encodeURIComponent(message)}` 
+    : `sms:?body=${encodeURIComponent(message)}`
 
   window.open(smsUrl, '_self')
 }

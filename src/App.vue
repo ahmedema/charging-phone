@@ -104,14 +104,8 @@ const sendSmsFromAlert = () => {
   if (!globalDebtAlert.value) return
   const alertData = globalDebtAlert.value
   
-  const message = [
-    `مرحباً ${alertData.name}،`,
-    ``,
-    `نود تذكيرك بتجاوز سقف الدين المسموح به في نقطة شحن المبحوح.`,
-    `قيمة الدين الحالي: ${Math.abs(alertData.balance)} ₪`,
-    ``,
-    `يرجى إرسال قيمة الدين على محفظة جوال بي أو بال بي على الرقم: 0598811023`
-  ].join('%0A')
+  const debt = Math.abs(alertData.balance)
+  const message = `تذكير: عليك دين ${debt}₪ بنقطة المبحوح. يرجى التحويل لمحفظة 0598811023`
 
   let targetNumber = ''
   if (alertData.phone) {
@@ -119,8 +113,8 @@ const sendSmsFromAlert = () => {
   }
   
   const smsUrl = targetNumber 
-    ? `sms:${targetNumber}?body=${message}` 
-    : `sms:?body=${message}`
+    ? `sms:${targetNumber}?body=${encodeURIComponent(message)}` 
+    : `sms:?body=${encodeURIComponent(message)}`
 
   window.open(smsUrl, '_self')
   globalDebtAlert.value = null
