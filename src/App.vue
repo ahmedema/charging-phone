@@ -9,7 +9,7 @@ import { syncLaundryQueue } from './store/laundryOfflineQueue'
 import { isOnline } from './composables/useOnlineStatus'
 import OfflineBanner from './components/OfflineBanner.vue'
 import LaundryLayout from './components/LaundryLayout.vue'
-import { Home, PlusSquare, CreditCard, Search, Users, Settings, Menu, X, Zap, LogOut, AlertTriangle, Send, Download, DownloadCloud } from 'lucide-vue-next'
+import { Home, PlusSquare, CreditCard, Search, Users, Settings, Menu, X, Zap, LogOut, AlertTriangle, Send, Download, DownloadCloud, MessageSquare } from 'lucide-vue-next'
 import { usePwaInstall } from './composables/usePwaInstall'
 
 const { isInstallable, promptInstall } = usePwaInstall()
@@ -100,6 +100,32 @@ const sendToWhatsAppFromAlert = (prefix = '972') => {
   globalDebtAlert.value = null
 }
 
+const sendSmsFromAlert = () => {
+  if (!globalDebtAlert.value) return
+  const alertData = globalDebtAlert.value
+  
+  const message = [
+    `مرحباً ${alertData.name}،`,
+    ``,
+    `نود تذكيرك بتجاوز سقف الدين المسموح به في نقطة شحن المبحوح.`,
+    `قيمة الدين الحالي: ${Math.abs(alertData.balance)} ₪`,
+    ``,
+    `يرجى إرسال قيمة الدين على محفظة جوال بي أو بال بي على الرقم: 0598811023`
+  ].join('%0A')
+
+  let targetNumber = ''
+  if (alertData.phone) {
+    targetNumber = alertData.phone.replace(/\D/g, '')
+  }
+  
+  const smsUrl = targetNumber 
+    ? `sms:${targetNumber}?body=${message}` 
+    : `sms:?body=${message}`
+
+  window.open(smsUrl, '_self')
+  globalDebtAlert.value = null
+}
+
 const handleDownloadBackup = () => {
   const backupData = {
     exportDate: new Date().toISOString(),
@@ -146,20 +172,32 @@ const handleDownloadBackup = () => {
         </button>
       </div>
       <p class="text-sm text-slate-600">الزبون <span class="font-bold text-slate-800">{{ globalDebtAlert.name }}</span> تجاوز دينه <span class="font-bold text-red-600" dir="ltr">{{ Math.abs(globalDebtAlert.balance) }} ₪</span>.</p>
-      <div v-if="globalDebtAlert.phone && globalDebtAlert.phone.replace(/\D/g, '').startsWith('05')" class="flex gap-2 w-full mt-1">
-        <button @click="sendToWhatsAppFromAlert('972')" class="flex-1 bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors">
-          <Send class="w-3.5 h-3.5" />
-          إرسال (972)
-        </button>
-        <button @click="sendToWhatsAppFromAlert('970')" class="flex-1 bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors">
-          <Send class="w-3.5 h-3.5" />
-          إرسال (970)
+      <div v-if="globalDebtAlert.phone && globalDebtAlert.phone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2 w-full mt-1">
+        <div class="flex gap-2 w-full">
+          <button @click="sendToWhatsAppFromAlert('972')" class="flex-1 bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors">
+            <Send class="w-3.5 h-3.5" />
+            واتساب (972)
+          </button>
+          <button @click="sendToWhatsAppFromAlert('970')" class="flex-1 bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors">
+            <Send class="w-3.5 h-3.5" />
+            واتساب (970)
+          </button>
+        </div>
+        <button @click="sendSmsFromAlert()" class="w-full bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors">
+          <MessageSquare class="w-3.5 h-3.5" />
+          رسالة SMS
         </button>
       </div>
-      <button v-else @click="sendToWhatsAppFromAlert('972')" class="mt-1 w-full bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 py-2 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors">
-        <Send class="w-4 h-4" />
-        إرسال تنبيه واتساب
-      </button>
+      <div v-else class="flex flex-col gap-2 mt-1 w-full">
+        <button @click="sendToWhatsAppFromAlert('972')" class="w-full bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 py-2 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors">
+          <Send class="w-4 h-4" />
+          إرسال تنبيه واتساب
+        </button>
+        <button @click="sendSmsFromAlert()" class="w-full bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 py-2 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors">
+          <MessageSquare class="w-4 h-4" />
+          رسالة SMS
+        </button>
+      </div>
     </div>
   </transition>
 

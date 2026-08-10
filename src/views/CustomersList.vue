@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { store, deleteCustomer, editCustomer } from '../store/db'
-import { Users, Search, Plus, User, ArrowLeft, Banknote, ShieldAlert, Smartphone, Laptop, Battery, Zap, Pencil, Trash2, Check, X, Phone, MessageCircle } from 'lucide-vue-next'
+import { Users, Search, Plus, User, ArrowLeft, Banknote, ShieldAlert, Smartphone, Laptop, Battery, Zap, Pencil, Trash2, Check, X, Phone, MessageCircle, MessageSquare } from 'lucide-vue-next'
 import { format, parseISO } from 'date-fns'
 import { ar } from 'date-fns/locale'
 import { useRouter } from 'vue-router'
@@ -141,6 +141,30 @@ const sendIndividualDebtReminder = (customer, prefix = '972') => {
   window.open(whatsappUrl, '_blank')
 }
 
+const sendIndividualDebtSms = (customer) => {
+  if (customer.balance >= 0) return
+
+  const message = [
+    `مرحباً ${customer.name}،`,
+    ``,
+    `نود تذكيرك بوجود ديون مستحقة في نقطة شحن المبحوح.`,
+    `قيمة الدين الحالي: ${Math.abs(customer.balance)} ₪`,
+    ``,
+    `يرجى إرسال قيمة الدين على محفظة بال بي (PalPay) على الرقم: 0598811023`
+  ].join('%0A')
+
+  let targetNumber = ''
+  if (customer.phone) {
+    targetNumber = customer.phone.replace(/\D/g, '')
+  }
+  
+  const smsUrl = targetNumber 
+    ? `sms:${targetNumber}?body=${message}` 
+    : `sms:?body=${message}`
+
+  window.open(smsUrl, '_self')
+}
+
 // ─── إرسال تقرير الديون الشامل لمالك النظام عبر واتسآب ───
 const OWNER_WHATSAPP = '972594307298'
 
@@ -230,10 +254,18 @@ const sendAllDebtsReport = () => {
               </div>
               <div>
                 <h3 class="font-bold text-slate-900 text-lg group-hover:text-primary-600 transition-colors">{{ customer.name }}</h3>
-                <p v-if="customer.phone" class="text-xs text-slate-400 flex items-center gap-1" dir="ltr">
-                  <Phone class="w-3 h-3" />
-                  {{ customer.phone }}
-                </p>
+                <div v-if="customer.phone" class="text-xs text-slate-400 flex items-center gap-2 mt-0.5" dir="ltr" @click.stop>
+                  <a :href="'tel:' + customer.phone" class="flex items-center gap-1 hover:text-primary-600 font-medium">
+                    <Phone class="w-3 h-3" />
+                    {{ customer.phone }}
+                  </a>
+                  <a :href="'sms:' + customer.phone.replace(/\D/g, '')" class="text-blue-500 hover:text-blue-700 p-0.5 transition-colors" title="إرسال رسالة SMS">
+                    <MessageSquare class="w-3.5 h-3.5" />
+                  </a>
+                  <a :href="'https://wa.me/' + (customer.phone.replace(/\D/g, '').startsWith('05') ? '972' + customer.phone.replace(/\D/g, '').substring(1) : customer.phone.replace(/\D/g, ''))" target="_blank" class="text-green-500 hover:text-green-700 p-0.5 transition-colors" title="مراسلة واتساب">
+                    <MessageCircle class="w-3.5 h-3.5" />
+                  </a>
+                </div>
                 <p v-else class="text-xs text-slate-400">كود: {{ customer.id.slice(-4) }}</p>
               </div>
             </div>
@@ -305,37 +337,68 @@ const sendAllDebtsReport = () => {
                 </div>
               </div>
 
-              <!-- عرض رقم الهاتف وزر تذكير الواتس عند عدم التعديل -->
+              <!-- عرض رقم الهاتف مع أيقونات الإتصال والـ SMS والواتساب -->
               <div v-if="!isEditing" class="mt-2 flex flex-col items-start gap-2">
-                <a v-if="selectedCustomer.phone"
-                   :href="'tel:' + selectedCustomer.phone"
-                   class="flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:underline bg-primary-50 px-2 py-1 rounded-md"
-                   dir="ltr"
-                   @click.stop
-                >
-                  <Phone class="w-3 h-3" />
-                  {{ selectedCustomer.phone }}
-                </a>
-                
-                <div v-if="selectedCustomer.balance < 0" class="flex flex-wrap gap-2">
-                  <template v-if="selectedCustomer.phone && selectedCustomer.phone.replace(/\D/g, '').startsWith('05')">
-                    <button @click="sendIndividualDebtReminder(selectedCustomer, '972')"
-                            class="flex items-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg transition-colors">
-                      <MessageCircle class="w-3.5 h-3.5" />
-                      تذكير واتساب (972)
-                    </button>
-                    <button @click="sendIndividualDebtReminder(selectedCustomer, '970')"
-                            class="flex items-center gap-1.5 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-lg transition-colors">
-                      <MessageCircle class="w-3.5 h-3.5" />
-                      تذكير واتساب (970)
-                    </button>
-                  </template>
-                  <button v-else 
-                          @click="sendIndividualDebtReminder(selectedCustomer, '972')"
-                          class="flex items-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg transition-colors">
+                <div v-if="selectedCustomer.phone" class="flex items-center gap-2 flex-wrap">
+                  <a :href="'tel:' + selectedCustomer.phone"
+                     class="flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:underline bg-primary-50 px-2 py-1 rounded-md"
+                     dir="ltr"
+                     @click.stop
+                  >
+                    <Phone class="w-3.5 h-3.5" />
+                    {{ selectedCustomer.phone }}
+                  </a>
+                  <a :href="'sms:' + selectedCustomer.phone.replace(/\D/g, '')"
+                     class="flex items-center gap-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-md transition-colors"
+                     title="إرسال رسالة SMS"
+                     @click.stop
+                  >
+                    <MessageSquare class="w-3.5 h-3.5" />
+                    SMS
+                  </a>
+                  <a :href="'https://wa.me/' + (selectedCustomer.phone.replace(/\D/g, '').startsWith('05') ? '972' + selectedCustomer.phone.replace(/\D/g, '').substring(1) : selectedCustomer.phone.replace(/\D/g, ''))"
+                     target="_blank"
+                     class="flex items-center gap-1 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-2.5 py-1 rounded-md transition-colors"
+                     title="مراسلة عبر واتساب"
+                     @click.stop
+                  >
                     <MessageCircle class="w-3.5 h-3.5" />
-                    إرسال تذكير بالدين (واتساب)
-                  </button>
+                    واتساب
+                  </a>
+                </div>
+                
+                <div v-if="selectedCustomer.balance < 0" class="flex flex-col gap-2 w-full max-w-sm">
+                  <div v-if="selectedCustomer.phone && selectedCustomer.phone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2">
+                    <div class="flex gap-2">
+                      <button @click="sendIndividualDebtReminder(selectedCustomer, '972')"
+                              class="flex-1 flex items-center justify-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg transition-colors">
+                        <MessageCircle class="w-3.5 h-3.5" />
+                        واتساب (972)
+                      </button>
+                      <button @click="sendIndividualDebtReminder(selectedCustomer, '970')"
+                              class="flex-1 flex items-center justify-center gap-1.5 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1.5 rounded-lg transition-colors">
+                        <MessageCircle class="w-3.5 h-3.5" />
+                        واتساب (970)
+                      </button>
+                    </div>
+                    <button @click="sendIndividualDebtSms(selectedCustomer)"
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors">
+                      <MessageSquare class="w-3.5 h-3.5" />
+                      رسالة SMS
+                    </button>
+                  </div>
+                  <div v-else class="flex flex-col gap-2">
+                    <button @click="sendIndividualDebtReminder(selectedCustomer, '972')"
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg transition-colors">
+                      <MessageCircle class="w-3.5 h-3.5" />
+                      إرسال تذكير بالدين (واتساب)
+                    </button>
+                    <button @click="sendIndividualDebtSms(selectedCustomer)"
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors">
+                      <MessageSquare class="w-3.5 h-3.5" />
+                      رسالة SMS
+                    </button>
+                  </div>
                 </div>
 
                 <p v-if="!selectedCustomer.phone && selectedCustomer.balance >= 0" class="text-slate-500 text-xs">تفاصيل العمليات وحركة الرصيد</p>

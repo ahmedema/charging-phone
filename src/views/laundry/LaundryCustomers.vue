@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { laundryStore, deleteLaundryCustomer, editLaundryCustomer } from '../../store/laundryDb.js'
-import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, Save, X, CheckCircle, Filter, Eye, Clock, Truck, CheckCircle2, Check, FileText, ShoppingBag, Wallet } from 'lucide-vue-next'
+import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, Save, X, CheckCircle, Filter, Eye, Clock, Truck, CheckCircle2, Check, FileText, ShoppingBag, Wallet, MessageSquare } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
 
@@ -126,6 +126,24 @@ const sendWhatsAppReminder = (cust, prefix = '972') => {
   const url = `https://wa.me/${targetNumber}?text=${encodedMsg}`
   window.open(url, '_blank')
 }
+
+const sendSmsReminder = (cust) => {
+  if (!cust.phone) {
+    alert('لا يوجد رقم هاتف لهذا الزبون.')
+    return
+  }
+  
+  let msg = `مرحباً ${cust.name}،\n`
+  msg += `نود تذكيرك بوجود رصيد مستحق (دين) في مغسلة المبحوح بقيمة: `
+  msg += `${Number(cust.total_debt).toFixed(1)} ₪\n\n`
+  msg += `شكراً لتعاملك معنا.`
+  
+  let targetNumber = cust.phone.replace(/\D/g, '')
+  const encodedMsg = encodeURIComponent(msg)
+  const url = `sms:${targetNumber}?body=${encodedMsg}`
+  window.open(url, '_self')
+}
+
 </script>
 
 <template>
@@ -175,7 +193,17 @@ const sendWhatsAppReminder = (cust, prefix = '972') => {
           <tbody class="divide-y divide-slate-100">
             <tr v-for="cust in filteredCustomers" :key="cust.id" class="hover:bg-slate-50/50 transition-colors">
               <td class="px-4 py-4 font-bold text-slate-800">{{ cust.name }}</td>
-              <td class="px-4 py-4 text-slate-500" dir="ltr">{{ cust.phone || '-' }}</td>
+              <td class="px-4 py-4 text-slate-500" dir="ltr">
+                <div v-if="cust.phone" class="flex items-center gap-2">
+                  <a :href="'tel:' + cust.phone" class="hover:text-primary-600 font-medium">
+                    {{ cust.phone }}
+                  </a>
+                  <a :href="'sms:' + cust.phone.replace(/\D/g, '')" class="text-blue-500 hover:text-blue-700 p-1" title="إرسال رسالة SMS">
+                    <MessageSquare class="w-4 h-4" />
+                  </a>
+                </div>
+                <span v-else>-</span>
+              </td>
               <td class="px-4 py-4 text-center font-bold text-slate-600">{{ getOrderCount(cust.id) }}</td>
               <td class="px-4 py-4 text-center font-extrabold" :class="Number(cust.total_debt) > 0 ? 'text-red-500' : 'text-emerald-500'" dir="ltr">
                 <span v-if="Number(cust.total_debt) < 0">
@@ -192,10 +220,11 @@ const sendWhatsAppReminder = (cust, prefix = '972') => {
                     <button class="text-green-500 hover:text-green-600 p-1 rounded transition-colors" title="إرسال تذكير بالدين">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
                     </button>
-                    <!-- Dropdown for prefixes -->
-                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-24">
-                      <button @click="sendWhatsAppReminder(cust, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">972</button>
-                      <button @click="sendWhatsAppReminder(cust, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">970</button>
+                    <!-- Dropdown for actions -->
+                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-28">
+                      <button @click="sendWhatsAppReminder(cust, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (972)</button>
+                      <button @click="sendWhatsAppReminder(cust, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (970)</button>
+                      <button @click="sendSmsReminder(cust)" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 py-1 rounded">رسالة SMS</button>
                     </div>
                   </div>
                   <button @click="openCustomerProfile(cust)" class="text-indigo-400 hover:text-indigo-600 p-1 rounded transition-colors" title="ملف الزبون والحركة">
@@ -226,9 +255,10 @@ const sendWhatsAppReminder = (cust, prefix = '972') => {
             <button class="text-green-500 hover:text-green-600 p-1 rounded">
                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
             </button>
-            <div class="absolute top-full left-0 mt-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-24">
-              <button @click="sendWhatsAppReminder(cust, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">972</button>
-              <button @click="sendWhatsAppReminder(cust, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">970</button>
+            <div class="absolute top-full left-0 mt-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-28">
+              <button @click="sendWhatsAppReminder(cust, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (972)</button>
+              <button @click="sendWhatsAppReminder(cust, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (970)</button>
+              <button @click="sendSmsReminder(cust)" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 py-1 rounded">رسالة SMS</button>
             </div>
           </div>
           <button @click="openCustomerProfile(cust)" class="text-indigo-400 hover:text-indigo-600 p-1 rounded">
@@ -243,9 +273,15 @@ const sendWhatsAppReminder = (cust, prefix = '972') => {
         </div>
 
         <h3 class="font-bold text-slate-800 text-lg">{{ cust.name }}</h3>
-        <p class="text-xs text-slate-400 flex items-center gap-1 mt-1">
-          <Phone class="w-3 h-3" /> <span dir="ltr">{{ cust.phone || 'لا يوجد رقم' }}</span>
-        </p>
+        <div class="text-xs text-slate-400 flex items-center gap-2 mt-1">
+          <a v-if="cust.phone" :href="'tel:' + cust.phone" class="flex items-center gap-1 hover:text-primary-600 font-medium" dir="ltr">
+            <Phone class="w-3 h-3" /> {{ cust.phone }}
+          </a>
+          <span v-else class="flex items-center gap-1"><Phone class="w-3 h-3" /> لا يوجد رقم</span>
+          <a v-if="cust.phone" :href="'sms:' + cust.phone.replace(/\D/g, '')" class="text-blue-500 hover:text-blue-700 p-0.5" title="إرسال رسالة SMS">
+            <MessageSquare class="w-3.5 h-3.5" />
+          </a>
+        </div>
 
         <div class="mt-4 flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border border-slate-100">
           <div class="text-center flex-1 border-l border-slate-200">

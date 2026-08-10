@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { laundryStore, addLaundryOrder, editLaundryCustomer } from '../../store/laundryDb.js'
-import { Plus, Search, User, Trash2, WashingMachine, CheckCircle, Smartphone, Info, Edit3, X, FileText, Check, Send, CheckCircle2 } from 'lucide-vue-next'
+import { Plus, Search, User, Trash2, WashingMachine, CheckCircle, Smartphone, Info, Edit3, X, FileText, Check, Send, CheckCircle2, MessageSquare } from 'lucide-vue-next'
 
 const router = useRouter()
 const loading = ref(false)
@@ -219,6 +219,21 @@ const sendWhatsApp = async (prefix) => {
   const encodedMsg = encodeURIComponent(whatsappMessage.value)
   const url = targetNumber ? `https://wa.me/${targetNumber}?text=${encodedMsg}` : `https://wa.me/?text=${encodedMsg}`
   window.open(url, '_blank')
+}
+
+const sendSms = async () => {
+  if (!savedOrder.value.customer_phone && whatsappPhone.value) {
+    await editLaundryCustomer(savedOrder.value.customer_id, { phone: whatsappPhone.value })
+  }
+  
+  let targetNumber = ''
+  if (whatsappPhone.value) {
+      targetNumber = whatsappPhone.value.replace(/\D/g, '')
+  }
+  
+  const encodedMsg = encodeURIComponent(whatsappMessage.value)
+  const url = targetNumber ? `sms:${targetNumber}?body=${encodedMsg}` : `sms:?body=${encodedMsg}`
+  window.open(url, '_self')
 }
 
 const finishAndGoToHistory = () => {
@@ -525,17 +540,27 @@ const finishAndGoToHistory = () => {
               <textarea v-model="whatsappMessage" rows="6" dir="rtl" class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 outline-none focus:border-emerald-500 font-medium text-sm text-slate-700"></textarea>
             </div>
 
-            <div v-if="whatsappPhone && whatsappPhone.replace(/\D/g, '').startsWith('05')" class="flex gap-2 w-full pt-2">
-              <button @click="sendWhatsApp('972')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
-                <Send class="w-4 h-4" /> إرسال (972)
-              </button>
-              <button @click="sendWhatsApp('970')" class="flex-1 bg-teal-500 hover:bg-teal-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20 active:scale-95">
-                <Send class="w-4 h-4" /> إرسال (970)
+            <div v-if="whatsappPhone && whatsappPhone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2 w-full pt-2">
+              <div class="flex gap-2 w-full">
+                <button @click="sendWhatsApp('972')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
+                  <Send class="w-4 h-4" /> إرسال (972)
+                </button>
+                <button @click="sendWhatsApp('970')" class="flex-1 bg-teal-500 hover:bg-teal-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20 active:scale-95">
+                  <Send class="w-4 h-4" /> إرسال (970)
+                </button>
+              </div>
+              <button @click="sendSms()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-500/20 active:scale-95">
+                <MessageSquare class="w-4 h-4" /> رسالة SMS
               </button>
             </div>
-            <button v-else-if="whatsappPhone" @click="sendWhatsApp('972')" class="w-full bg-green-500 hover:bg-green-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95 mt-2">
-              <Send class="w-4 h-4" /> إرسال واتساب
-            </button>
+            <div v-else-if="whatsappPhone" class="flex flex-col gap-2 w-full pt-2">
+              <button @click="sendWhatsApp('972')" class="w-full bg-green-500 hover:bg-green-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95 mt-2">
+                <Send class="w-4 h-4" /> إرسال واتساب
+              </button>
+              <button @click="sendSms()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3.5 rounded-2xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-500/20 active:scale-95">
+                <MessageSquare class="w-4 h-4" /> رسالة SMS
+              </button>
+            </div>
             
             <button @click="finishAndGoToHistory" class="w-full bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-600 py-3.5 rounded-2xl text-sm font-black transition-all active:scale-95">
               تخطي، إغلاق النافذة

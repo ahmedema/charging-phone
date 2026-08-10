@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder } from '../../store/laundryDb.js'
-import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck } from 'lucide-vue-next'
+import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck, MessageSquare } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
 
@@ -115,6 +115,27 @@ const sendReadyWhatsApp = (prefix = '972') => {
   readyModalOrder.value = null
 }
 
+const sendReadySms = () => {
+  if (!readyModalOrder.value) return
+  const { order, cust } = readyModalOrder.value
+  
+  let msg = `مرحباً ${cust.name}،\n`
+  msg += `نود إعلامك بأن طلبك في مغسلة المبحوح قد أصبح جاهزاً للاستلام!\n\n`
+  
+  if (Number(order.remaining_debt) > 0) {
+    msg += `المتبقي للدفع عند الاستلام: ${Number(order.remaining_debt).toFixed(1)} ₪\n`
+  }
+  
+  msg += `\nنحن في انتظارك، أهلاً وسهلاً بك!`
+  
+  let targetNumber = cust.phone.replace(/\D/g, '')
+  const encodedMsg = encodeURIComponent(msg)
+  const url = targetNumber ? `sms:${targetNumber}?body=${encodedMsg}` : `sms:?body=${encodedMsg}`
+  window.open(url, '_self')
+  
+  readyModalOrder.value = null
+}
+
 const confirmDelete = (order) => {
   orderToDelete.value = order
 }
@@ -166,6 +187,44 @@ const sendWhatsAppReceipt = (order, prefix = '972') => {
   const encodedMsg = encodeURIComponent(msg)
   const url = `https://wa.me/${targetNumber}?text=${encodedMsg}`
   window.open(url, '_blank')
+}
+
+const sendSmsReceipt = (order) => {
+  const cust = laundryStore.customers.find(c => c.id === order.customer_id)
+  if (!cust || !cust.phone) {
+    alert('لا يوجد رقم هاتف محفوظ لهذا الزبون في السجلات.')
+    return
+  }
+  
+  const items = laundryStore.orderItems.filter(i => i.order_id === order.id)
+  
+  let msg = `مرحباً ${order.customer_name}،\n`
+  msg += `هذه نسخة من فاتورة طلبك في مغسلة المبحوح.\n\n`
+  
+  items.forEach(item => {
+    if (item.item_type === 'clothes') {
+       msg += `ملابس: ${item.weight_kg} كيلو (${Number(item.total_price).toFixed(1)} ₪)\n`
+    }
+    if (item.item_type === 'carpet') {
+       msg += `سجاد: ${Number(item.unit_price).toFixed(1)} ₪\n`
+    }
+    if (item.item_type === 'blanket') {
+       msg += `حرامات: ${Number(item.unit_price).toFixed(1)} ₪\n`
+    }
+  })
+  
+  msg += `\n`
+  msg += `المجموع: ${Number(order.total_amount).toFixed(1)} ₪\n`
+  msg += `المدفوع: ${Number(order.paid_amount).toFixed(1)} ₪\n`
+  if (Number(order.remaining_debt) > 0) {
+    msg += `المتبقي (دين): ${Number(order.remaining_debt).toFixed(1)} ₪\n`
+  }
+  msg += `\nشكراً لاختيارك مغسلة المبحوح!`
+  
+  let targetNumber = cust.phone.replace(/\D/g, '')
+  const encodedMsg = encodeURIComponent(msg)
+  const url = `sms:${targetNumber}?body=${encodedMsg}`
+  window.open(url, '_self')
 }
 </script>
 
@@ -230,10 +289,11 @@ const sendWhatsAppReceipt = (order, prefix = '972') => {
                     <button class="text-green-500 hover:text-green-600 p-1 rounded transition-colors" title="إرسال فاتورة">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
                     </button>
-                    <!-- Dropdown for prefixes -->
-                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-24">
-                      <button @click="sendWhatsAppReceipt(order, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">972</button>
-                      <button @click="sendWhatsAppReceipt(order, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">970</button>
+                    <!-- Dropdown for actions -->
+                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-28">
+                      <button @click="sendWhatsAppReceipt(order, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (972)</button>
+                      <button @click="sendWhatsAppReceipt(order, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (970)</button>
+                      <button @click="sendSmsReceipt(order)" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 py-1 rounded">رسالة SMS</button>
                     </div>
                   </div>
                   <button @click="openEditOrder(order)" class="text-blue-400 hover:text-blue-600 p-1 rounded transition-colors" title="تعديل الطلب">
@@ -262,9 +322,10 @@ const sendWhatsAppReceipt = (order, prefix = '972') => {
             <button class="text-green-500 hover:text-green-600 bg-green-50 p-1.5 rounded-lg">
                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-send"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
             </button>
-            <div class="absolute top-full left-0 mt-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-24">
-              <button @click="sendWhatsAppReceipt(order, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">972</button>
-              <button @click="sendWhatsAppReceipt(order, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">970</button>
+            <div class="absolute top-full left-0 mt-1 hidden group-hover:flex flex-col gap-1 bg-white border border-slate-200 p-1.5 rounded-xl shadow-lg z-10 w-28">
+              <button @click="sendWhatsAppReceipt(order, '972')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (972)</button>
+              <button @click="sendWhatsAppReceipt(order, '970')" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-green-50 hover:text-green-600 py-1 rounded">واتساب (970)</button>
+              <button @click="sendSmsReceipt(order)" class="text-xs font-bold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-600 py-1 rounded">رسالة SMS</button>
             </div>
           </div>
           <button @click="openEditOrder(order)" class="text-blue-400 hover:text-blue-600 bg-blue-50 p-1.5 rounded-lg">
@@ -349,18 +410,29 @@ const sendWhatsAppReceipt = (order, prefix = '972') => {
             <h3 class="text-lg font-extrabold text-emerald-800">الطلب أصبح جاهزاً! 🎉</h3>
             <p class="text-sm text-emerald-600/80 font-bold mt-1">هل تود إرسال رسالة للزبون <span class="font-black">{{ readyModalOrder.cust.name }}</span> ليأتي لاستلامه؟</p>
           </div>
-          <div class="p-5">
-            <div v-if="readyModalOrder.cust.phone.replace(/\D/g, '').startsWith('05')" class="flex gap-2 w-full">
-              <button @click="sendReadyWhatsApp('972')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
-                إرسال (972)
-              </button>
-              <button @click="sendReadyWhatsApp('970')" class="flex-1 bg-teal-500 hover:bg-teal-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20 active:scale-95">
-                إرسال (970)
+          <div class="p-5 flex flex-col gap-2">
+            <div v-if="readyModalOrder.cust.phone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2 w-full">
+              <div class="flex gap-2 w-full">
+                <button @click="sendReadyWhatsApp('972')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
+                  إرسال (972)
+                </button>
+                <button @click="sendReadyWhatsApp('970')" class="flex-1 bg-teal-500 hover:bg-teal-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20 active:scale-95">
+                  إرسال (970)
+                </button>
+              </div>
+              <button @click="sendReadySms()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-500/20 active:scale-95">
+                <MessageSquare class="w-4 h-4" /> رسالة SMS
               </button>
             </div>
-            <button v-else @click="sendReadyWhatsApp('972')" class="w-full bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
-              إرسال عبر واتساب
-            </button>
+            <div v-else class="flex flex-col gap-2 w-full">
+              <button @click="sendReadyWhatsApp('972')" class="w-full bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-green-500/20 active:scale-95">
+                إرسال عبر واتساب
+              </button>
+              <button @click="sendReadySms()" class="w-full bg-blue-500 hover:bg-blue-600 text-white py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-500/20 active:scale-95">
+                <MessageSquare class="w-4 h-4" /> رسالة SMS
+              </button>
+            </div>
+
             
             <button @click="readyModalOrder = null" class="w-full mt-3 bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-600 py-3 rounded-xl text-sm font-black transition-all active:scale-95">
               إلغاء

@@ -6,7 +6,7 @@ import {
   LayoutDashboard, PlusCircle, BookOpen, Users, Wallet, Settings, LogOut,
   WashingMachine, Menu, X, DownloadCloud
 } from 'lucide-vue-next'
-import { usePwaInstall } from './composables/usePwaInstall'
+import { usePwaInstall } from '../composables/usePwaInstall'
 
 const route = useRoute()
 const router = useRouter()
