@@ -382,21 +382,21 @@ const sendAllDebtsReport = () => {
                       </button>
                     </div>
                     <button @click="sendIndividualDebtSms(selectedCustomer)"
-                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors">
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-2 rounded-lg transition-colors shadow-sm">
                       <MessageSquare class="w-3.5 h-3.5" />
-                      رسالة SMS
+                      إرسال تذكير بالدين (SMS)
                     </button>
                   </div>
                   <div v-else class="flex flex-col gap-2">
                     <button @click="sendIndividualDebtReminder(selectedCustomer, '972')"
-                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-1.5 rounded-lg transition-colors">
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-3 py-2 rounded-lg transition-colors shadow-sm">
                       <MessageCircle class="w-3.5 h-3.5" />
                       إرسال تذكير بالدين (واتساب)
                     </button>
                     <button @click="sendIndividualDebtSms(selectedCustomer)"
-                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors">
+                            class="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-2 rounded-lg transition-colors shadow-sm">
                       <MessageSquare class="w-3.5 h-3.5" />
-                      رسالة SMS
+                      إرسال تذكير بالدين (SMS)
                     </button>
                   </div>
                 </div>
