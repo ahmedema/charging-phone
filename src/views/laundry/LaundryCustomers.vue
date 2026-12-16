@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { laundryStore, deleteLaundryCustomer, editLaundryCustomer } from '../../store/laundryDb.js'
 import LaundryMessageModal from '../../components/LaundryMessageModal.vue'
+import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../../utils/phoneValidation.js'
 import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, X, Filter, Eye, Clock, Truck, CheckCircle2, Check, ShoppingBag, Wallet, Send } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
@@ -103,8 +104,11 @@ const openEditCustomer = (cust) => {
   editFormData.value = { name: cust.name, phone: cust.phone || '' }
 }
 
+const editPhoneError = computed(() => getPhoneError(editFormData.value.phone))
+
 const saveCustomerEdit = async () => {
   if (!editFormData.value.name.trim()) return
+  if (!isValidPhone(editFormData.value.phone)) return
   await editLaundryCustomer(customerToEdit.value.id, {
     name: editFormData.value.name.trim(),
     phone: editFormData.value.phone.trim() || null
@@ -380,12 +384,17 @@ const openCustomerMessageModal = (cust) => {
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-500 mb-1.5">رقم الهاتف</label>
-              <input v-model="editFormData.phone" type="tel" dir="ltr" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 bg-slate-50/50 outline-none focus:border-emerald-500 focus:bg-white font-bold text-slate-700 text-left transition-all" />
+              <label class="block text-xs font-bold text-slate-500 mb-1.5">رقم الهاتف (10 أرقام فقط)</label>
+              <input v-model="editFormData.phone" @input="editFormData.phone = sanitizePhoneInput(editFormData.phone)" type="tel" inputmode="numeric" maxlength="10" placeholder="059xxxxxxx" dir="ltr"
+                class="w-full px-4 py-3 rounded-2xl border-2 outline-none focus:bg-white font-bold text-slate-700 text-left transition-all tabular-nums"
+                :class="editPhoneError ? 'border-red-400 bg-red-50/40 focus:border-red-500' : 'border-slate-200 bg-slate-50/50 focus:border-emerald-500'" />
+              <p v-if="editPhoneError" class="text-xs font-extrabold text-red-600 mt-1.5">{{ editPhoneError }}</p>
             </div>
 
             <div class="flex gap-3 pt-4 border-t border-slate-100">
-              <button type="submit" class="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold py-3 rounded-2xl transition-all shadow-lg shadow-emerald-600/20">حفظ التعديلات</button>
+              <button type="submit" :disabled="!isValidPhone(editFormData.phone)"
+                class="flex-1 text-white font-extrabold py-3 rounded-2xl transition-all"
+                :class="!isValidPhone(editFormData.phone) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-lg shadow-emerald-600/20'">حفظ التعديلات</button>
               <button type="button" @click="customerToEdit = null" class="flex-1 bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 font-extrabold py-3 rounded-2xl transition-all">إلغاء</button>
             </div>
           </form>

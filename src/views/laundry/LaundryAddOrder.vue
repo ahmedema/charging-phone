@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { laundryStore, addLaundryOrder, editLaundryCustomer } from '../../store/laundryDb.js'
 import LaundryMessageModal from '../../components/LaundryMessageModal.vue'
+import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../../utils/phoneValidation.js'
 import { Plus, Minus, Search, User, WashingMachine, CheckCircle, Smartphone, Edit3, X, FileText, Check, Sparkles, Layers, Phone } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -59,10 +60,22 @@ const remainingDebt = computed(() => {
   return Math.max(0, totalOrderPrice.value - paid)
 })
 
+const selectedPhoneError = computed(() => {
+  if (!selectedCustomer.value || isNewCustomer.value) return ''
+  return getPhoneError(selectedCustomerPhone.value)
+})
+
+const newPhoneError = computed(() => {
+  if (!isNewCustomer.value) return ''
+  return getPhoneError(newCustomerPhone.value)
+})
+
 const disableSubmit = computed(() => {
   if (loading.value) return true
   if (!selectedCustomer.value && !isNewCustomer.value) return true
   if (isNewCustomer.value && !customerQuery.value.trim()) return true
+  if (isNewCustomer.value && !isValidPhone(newCustomerPhone.value)) return true
+  if (selectedCustomer.value && !isValidPhone(selectedCustomerPhone.value)) return true
   if (items.value.length === 0) return true
   if (totalOrderPrice.value <= 0) return true
   return false
@@ -97,12 +110,13 @@ const resetCustomer = () => {
 
 const saveSelectedCustomerPhone = async () => {
   if (!selectedCustomer.value || savingPhone.value) return
+  if (!isValidPhone(selectedCustomerPhone.value, true)) return
   savingPhone.value = true
   try {
-    const cleaned = selectedCustomerPhone.value.trim() || null
+    const cleaned = selectedCustomerPhone.value.trim()
     await editLaundryCustomer(selectedCustomer.value.id, { phone: cleaned })
     selectedCustomer.value = { ...selectedCustomer.value, phone: cleaned }
-    isEditingSelectedPhone.value = !cleaned
+    isEditingSelectedPhone.value = false
     phoneSavedToast.value = true
     setTimeout(() => { phoneSavedToast.value = false }, 2500)
   } catch (e) {
@@ -367,48 +381,60 @@ const finishAndGoToHistory = () => {
                   </button>
                 </div>
 
-                <div v-else class="flex items-center gap-2">
-                  <div class="relative flex-1">
-                    <div class="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none text-slate-400">
-                      <Smartphone class="w-5 h-5" />
+                <div v-else class="space-y-1.5">
+                  <div class="flex items-center gap-2">
+                    <div class="relative flex-1">
+                      <div class="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none text-slate-400">
+                        <Smartphone class="w-5 h-5" />
+                      </div>
+                      <input
+                        v-model="selectedCustomerPhone"
+                        @input="selectedCustomerPhone = sanitizePhoneInput(selectedCustomerPhone)"
+                        type="tel"
+                        inputmode="numeric"
+                        maxlength="10"
+                        :placeholder="selectedCustomer.phone ? 'تعديل رقم هاتف الزبون (10 أرقام)...' : 'أضف رقم هاتف الزبون (10 أرقام فقط)...'"
+                        dir="ltr"
+                        class="w-full pr-12 pl-4 py-3 rounded-2xl border-2 outline-none focus:bg-white focus:ring-4 text-base font-bold transition-all tabular-nums"
+                        :class="selectedPhoneError ? 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-red-500/10' : 'border-amber-200/80 bg-amber-50/40 focus:border-emerald-500 focus:ring-emerald-500/10'"
+                      />
                     </div>
-                    <input
-                      v-model="selectedCustomerPhone"
-                      type="tel"
-                      :placeholder="selectedCustomer.phone ? 'تعديل رقم هاتف الزبون...' : 'أضف رقم هاتف الزبون هنا (يحفظ تلقائياً)...'"
-                      dir="ltr"
-                      class="w-full pr-12 pl-4 py-3 rounded-2xl border-2 border-amber-200/80 bg-amber-50/40 outline-none focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 text-base font-bold transition-all"
-                    />
+                    <button
+                      type="button"
+                      @click="saveSelectedCustomerPhone"
+                      :disabled="savingPhone || !isValidPhone(selectedCustomerPhone, true)"
+                      class="px-4 py-3 rounded-2xl text-white font-extrabold text-sm shadow-sm transition-all shrink-0"
+                      :class="(savingPhone || !isValidPhone(selectedCustomerPhone, true)) ? 'bg-slate-300 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 active:scale-95'"
+                    >
+                      {{ savingPhone ? '...' : 'حفظ الرقم' }}
+                    </button>
+                    <button
+                      v-if="selectedCustomer.phone"
+                      type="button"
+                      @click="isEditingSelectedPhone = false; selectedCustomerPhone = selectedCustomer.phone"
+                      class="p-3 rounded-2xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 transition-all"
+                      title="إلغاء"
+                    >
+                      <X class="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    @click="saveSelectedCustomerPhone"
-                    :disabled="savingPhone"
-                    class="px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-sm transition-all active:scale-95 shrink-0"
-                  >
-                    {{ savingPhone ? '...' : 'حفظ الرقم' }}
-                  </button>
-                  <button
-                    v-if="selectedCustomer.phone"
-                    type="button"
-                    @click="isEditingSelectedPhone = false; selectedCustomerPhone = selectedCustomer.phone"
-                    class="p-3 rounded-2xl bg-white border border-slate-200 text-slate-500 hover:text-slate-700 transition-all"
-                    title="إلغاء"
-                  >
-                    <X class="w-4 h-4" />
-                  </button>
+                  <p v-if="selectedPhoneError" class="text-xs font-extrabold text-red-600 px-1">{{ selectedPhoneError }}</p>
                 </div>
               </div>
             </transition>
 
             <!-- New Customer Phone -->
             <transition name="page">
-              <div v-if="isNewCustomer" class="relative animate-fade-in">
-                <div class="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none text-slate-400">
-                  <Smartphone class="w-5 h-5" />
+              <div v-if="isNewCustomer" class="space-y-1.5 animate-fade-in">
+                <div class="relative">
+                  <div class="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none text-slate-400">
+                    <Smartphone class="w-5 h-5" />
+                  </div>
+                  <input v-model="newCustomerPhone" @input="newCustomerPhone = sanitizePhoneInput(newCustomerPhone)" type="tel" inputmode="numeric" maxlength="10" placeholder="رقم الهاتف للزبون الجديد - 10 أرقام (اختياري)" dir="ltr"
+                    class="w-full pr-12 pl-4 py-3.5 rounded-2xl border-2 outline-none focus:bg-white focus:ring-4 text-base font-bold transition-all tabular-nums"
+                    :class="newPhoneError ? 'border-red-400 bg-red-50/40 focus:border-red-500 focus:ring-red-500/10' : 'border-slate-200/80 bg-slate-50/70 focus:border-emerald-500 focus:ring-emerald-500/10'" />
                 </div>
-                <input v-model="newCustomerPhone" type="tel" placeholder="رقم الهاتف للزبون الجديد (اختياري)" dir="ltr"
-                  class="w-full pr-12 pl-4 py-3.5 rounded-2xl border-2 border-slate-200/80 bg-slate-50/70 outline-none focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10 text-base font-bold transition-all" />
+                <p v-if="newPhoneError" class="text-xs font-extrabold text-red-600 px-1">{{ newPhoneError }}</p>
               </div>
             </transition>
           </div>

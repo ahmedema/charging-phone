@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { editLaundryCustomer } from '../store/laundryDb.js'
+import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../utils/phoneValidation.js'
 import { X, CheckCircle2, Send, MessageSquare, Phone, Copy, Check } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -34,6 +35,16 @@ watch(
   { immediate: true }
 )
 
+const modalPhoneError = computed(() => {
+  if (props.hasSavedPhone) return ''
+  return getPhoneError(phone.value, false)
+})
+
+const isSendBlocked = computed(() => {
+  if (props.hasSavedPhone) return false
+  return !isValidPhone(phone.value, true)
+})
+
 const persistPhoneIfNeeded = async () => {
   if (!props.hasSavedPhone && phone.value && props.customerId) {
     await editLaundryCustomer(props.customerId, { phone: phone.value.trim() })
@@ -41,6 +52,7 @@ const persistPhoneIfNeeded = async () => {
 }
 
 const sendWhatsApp = async (prefix) => {
+  if (isSendBlocked.value) return
   await persistPhoneIfNeeded()
 
   let targetNumber = ''
@@ -58,6 +70,7 @@ const sendWhatsApp = async (prefix) => {
 }
 
 const sendSms = async () => {
+  if (isSendBlocked.value) return
   await persistPhoneIfNeeded()
 
   let targetNumber = ''
@@ -123,16 +136,21 @@ const copyMessage = async () => {
 
           <!-- Missing Phone Input -->
           <div v-if="!hasSavedPhone" class="bg-amber-50/90 border border-amber-200 p-4 rounded-2xl">
-            <label class="block text-xs font-extrabold text-amber-800 mb-2">لا يوجد رقم محفوظ للزبون، أضفه الآن:</label>
+            <label class="block text-xs font-extrabold text-amber-800 mb-2">لا يوجد رقم محفوظ للزبون، أضفه الآن (10 أرقام فقط):</label>
             <div class="relative">
               <input
                 v-model="phone"
+                @input="phone = sanitizePhoneInput(phone)"
                 type="tel"
-                placeholder="رقم الهاتف (مثال: 059...)"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="059xxxxxxx"
                 dir="ltr"
-                class="w-full px-4 py-3 rounded-xl border border-amber-300 bg-white outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15 font-bold text-amber-950 transition-all"
+                class="w-full px-4 py-3 rounded-xl border bg-white outline-none focus:ring-2 font-bold transition-all tabular-nums"
+                :class="modalPhoneError ? 'border-red-400 text-red-900 focus:border-red-500 focus:ring-red-500/15' : 'border-amber-300 text-amber-950 focus:border-amber-500 focus:ring-amber-500/15'"
               />
             </div>
+            <p v-if="modalPhoneError" class="text-xs font-extrabold text-red-600 mt-1.5">{{ modalPhoneError }}</p>
           </div>
 
           <!-- Message Editor -->
@@ -159,7 +177,7 @@ const copyMessage = async () => {
           </div>
 
           <!-- Send Buttons -->
-          <div v-if="phone && phone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2.5 w-full pt-1">
+          <div v-if="!isSendBlocked && phone && phone.replace(/\D/g, '').startsWith('05')" class="flex flex-col gap-2.5 w-full pt-1">
             <div class="flex gap-2.5 w-full">
               <button
                 type="button"
@@ -185,7 +203,7 @@ const copyMessage = async () => {
             </button>
           </div>
 
-          <div v-else-if="phone" class="flex flex-col gap-2.5 w-full pt-1">
+          <div v-else-if="!isSendBlocked && phone" class="flex flex-col gap-2.5 w-full pt-1">
             <button
               type="button"
               @click="sendWhatsApp('972')"
