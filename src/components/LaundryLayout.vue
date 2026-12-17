@@ -51,7 +51,7 @@ const closeMobile = () => { isMobileMenuOpen.value = false }
           <WashingMachine class="w-5 h-5 text-white" />
         </div>
         <div>
-          <span class="font-black text-base text-white tracking-tight block leading-tight">مغسلة المبحوح</span>
+          <span class="font-black text-base text-white tracking-tight block leading-tight">مغسلة المبحوح أبو الفخر</span>
           <span class="text-[10px] font-bold text-emerald-300/80 block">نظام الإدارة الذكي</span>
         </div>
       </div>
@@ -71,7 +71,7 @@ const closeMobile = () => { isMobileMenuOpen.value = false }
                 <WashingMachine class="w-6 h-6 text-white" />
               </div>
               <div>
-                <p class="font-black text-white text-base">مغسلة المبحوح</p>
+                <p class="font-black text-white text-base">مغسلة المبحوح أبو الفخر</p>
                 <p class="text-emerald-300/80 text-xs font-medium">نظام إدارة المغسلة</p>
               </div>
             </div>
@@ -122,7 +122,7 @@ const closeMobile = () => { isMobileMenuOpen.value = false }
             <WashingMachine class="w-7 h-7 text-white" />
           </div>
           <div>
-            <p class="font-black text-white text-xl tracking-tight">مغسلة المبحوح</p>
+            <p class="font-black text-white text-xl tracking-tight">مغسلة المبحوح أبو الفخر</p>
             <p class="text-emerald-300/80 text-xs font-bold">نظام إدارة المغسلة</p>
           </div>
         </div>

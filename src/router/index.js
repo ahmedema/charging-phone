@@ -18,6 +18,7 @@ import LaundryHistory from '../views/laundry/LaundryHistory.vue'
 import LaundryCustomers from '../views/laundry/LaundryCustomers.vue'
 import LaundryAddPayment from '../views/laundry/LaundryAddPayment.vue'
 import LaundryPrices from '../views/laundry/LaundryPrices.vue'
+import LaundryInvoice from '../views/laundry/LaundryInvoice.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -38,11 +39,17 @@ const router = createRouter({
     { path: '/laundry/history', name: 'laundry-history', component: LaundryHistory, meta: { isLaundry: true } },
     { path: '/laundry/customers', name: 'laundry-customers', component: LaundryCustomers, meta: { isLaundry: true } },
     { path: '/laundry/add-payment', name: 'laundry-add-payment', component: LaundryAddPayment, meta: { isLaundry: true } },
-    { path: '/laundry/prices', name: 'laundry-prices', component: LaundryPrices, meta: { isLaundry: true } }
+    { path: '/laundry/prices', name: 'laundry-prices', component: LaundryPrices, meta: { isLaundry: true } },
+    { path: '/laundry/invoice/:customerId', name: 'laundry-invoice', component: LaundryInvoice, meta: { hideLayout: true, publicInvoice: true } }
   ]
 })
 
 router.beforeEach(async (to, from, next) => {
+  if (to.meta.publicInvoice) {
+    next()
+    return
+  }
+
   const { data: { session } } = await supabase.auth.getSession()
   
   const isLoginRoute = to.name === 'login' || to.name === 'laundry-login'

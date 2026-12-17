@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { laundryStore, deleteLaundryCustomer, editLaundryCustomer } from '../../store/laundryDb.js'
+import { laundryStore, deleteLaundryCustomer, editLaundryCustomer, getEffectiveOrderPaymentStatus } from '../../store/laundryDb.js'
 import LaundryMessageModal from '../../components/LaundryMessageModal.vue'
 import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../../utils/phoneValidation.js'
-import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, X, Filter, Eye, Clock, Truck, CheckCircle2, Check, ShoppingBag, Wallet, Send } from 'lucide-vue-next'
+import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
+import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, X, Filter, Eye, Clock, Truck, CheckCircle2, Check, ShoppingBag, Wallet, Send, Receipt } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
 
@@ -118,24 +119,34 @@ const saveCustomerEdit = async () => {
 
 const openCustomerMessageModal = (cust) => {
   const debt = Number(cust.total_debt || 0)
+  const invoiceUrl = buildInvoiceUrl(cust, laundryStore)
 
   let msg = `مرحباً ${cust.name}،\n`
   if (debt > 0) {
-    msg += `نود تذكيرك بوجود رصيد مستحق (دين) في مغسلة المبحوح بقيمة: *${debt.toFixed(1)} ₪*\n\n`
+    msg += `نود تذكيرك بوجود رصيد مستحق (دين) في مغسلة المبحوح أبو الفخر بقيمة: *${debt.toFixed(1)} ₪*\n\n`
   } else if (debt < 0) {
-    msg += `تحية طيبة من مغسلة المبحوح.\n📈 رصيدك الدائن الحالي لدينا: *${Math.abs(debt).toFixed(1)} ₪*\n\n`
+    msg += `تحية طيبة من مغسلة المبحوح أبو الفخر.\n📈 رصيدك الدائن الحالي لدينا: *${Math.abs(debt).toFixed(1)} ₪*\n\n`
   } else {
-    msg += `تحية طيبة من مغسلة المبحوح.\n✅ حسابك مصفر، لا يوجد ديون مستحقة.\n\n`
+    msg += `تحية طيبة من مغسلة المبحوح أبو الفخر.\n✅ حسابك مصفر، لا يوجد ديون مستحقة.\n\n`
   }
   msg += `📱 تحويل محفظة + جوال بي: 05997194386\n`
+  if (invoiceUrl) {
+    msg += `\n📄 رابط فاتورتك ومعاملاتك:\n${invoiceUrl}\n`
+  }
   msg += `شكراً لتعاملك معنا! 🌹`
 
   messageModalData.value = {
     customer: cust,
     phone: cust.phone || '',
     hasSavedPhone: Boolean(cust.phone && cust.phone.trim()),
-    message: msg
+    message: msg,
+    invoiceUrl
   }
+}
+
+const openCustomerInvoice = (cust) => {
+  const url = buildInvoiceUrl(cust, laundryStore)
+  if (url) window.open(url, '_blank')
 }
 </script>
 
@@ -188,7 +199,7 @@ const openCustomerMessageModal = (cust) => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="cust in filteredCustomers" :key="cust.id" class="hover:bg-emerald-50/30 transition-colors">
+            <tr v-for="cust in filteredCustomers" :key="cust.id" class="hover:bg-emerald-50/30 transition-colors" style="content-visibility: auto; contain-intrinsic-size: 72px;">
               <td class="px-5 py-4">
                 <div class="flex items-center gap-3">
                   <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200/70 text-slate-700 font-black text-sm flex items-center justify-center shrink-0">
@@ -247,6 +258,13 @@ const openCustomerMessageModal = (cust) => {
                   >
                     <Send class="w-4 h-4" />
                   </button>
+                  <button
+                    @click="openCustomerInvoice(cust)"
+                    class="p-2 rounded-xl bg-teal-50 text-teal-600 hover:bg-teal-100 border border-teal-200/50 transition-all active:scale-95"
+                    title="عرض صفحة الفاتورة"
+                  >
+                    <Receipt class="w-4 h-4" />
+                  </button>
                   <button @click="openCustomerProfile(cust)" class="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-200/50 transition-all active:scale-95" title="ملف الزبون والحركة">
                     <Eye class="w-4 h-4" />
                   </button>
@@ -269,7 +287,7 @@ const openCustomerMessageModal = (cust) => {
 
     <!-- Mobile View -->
     <div class="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div v-for="cust in filteredCustomers" :key="'mob-'+cust.id" class="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-5 relative">
+      <div v-for="cust in filteredCustomers" :key="'mob-'+cust.id" class="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-5 relative" style="content-visibility: auto; contain-intrinsic-size: 160px;">
         <div class="absolute top-4 left-4 flex gap-1.5">
           <button
             @click="openCustomerMessageModal(cust)"
@@ -277,6 +295,13 @@ const openCustomerMessageModal = (cust) => {
             title="إرسال رسالة"
           >
             <Send class="w-4 h-4" />
+          </button>
+          <button
+            @click="openCustomerInvoice(cust)"
+            class="p-2 rounded-xl bg-teal-50 text-teal-600 hover:bg-teal-100 border border-teal-200/60 transition-all active:scale-95"
+            title="عرض الفاتورة"
+          >
+            <Receipt class="w-4 h-4" />
           </button>
           <button @click="openCustomerProfile(cust)" class="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border border-indigo-200/60 transition-all active:scale-95">
             <Eye class="w-4 h-4" />
@@ -425,7 +450,15 @@ const openCustomerMessageModal = (cust) => {
                 <p v-else class="text-white/60 font-medium mt-1 text-xs">لا يوجد رقم هاتف</p>
               </div>
 
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  @click="openCustomerInvoice(customerProfile)"
+                  class="px-3.5 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-extrabold text-xs flex items-center gap-1.5 transition-all active:scale-95"
+                >
+                  <Receipt class="w-4 h-4" />
+                  الفاتورة
+                </button>
                 <button
                   type="button"
                   @click="openCustomerMessageModal(customerProfile)"
@@ -476,8 +509,8 @@ const openCustomerMessageModal = (cust) => {
                       <p class="text-[10px] font-bold text-slate-500 mb-0.5">تكلفة الطلب</p>
                       <p class="font-black text-slate-800 text-lg tabular-nums" dir="ltr">{{ Number(order.total_amount).toFixed(1) }} ₪</p>
                     </div>
-                    <span class="px-2.5 py-1 text-[10px] font-bold rounded-lg" :class="paymentClass(order.payment_status)">
-                      {{ paymentLabel(order.payment_status) }}
+                    <span class="px-2.5 py-1 text-[10px] font-bold rounded-lg" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
+                      {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
                     </span>
                   </div>
                 </div>
@@ -540,8 +573,8 @@ const openCustomerMessageModal = (cust) => {
                   <div class="w-[calc(100%-3rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-2xl bg-white border border-slate-200 shadow-sm transition-all hover:shadow-md hover:border-slate-300">
                     <div class="flex justify-between items-start mb-2">
                       <p class="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md" dir="ltr">{{ formatDate(order.created_at) }}</p>
-                      <span class="px-2 py-0.5 text-[9px] font-bold rounded" :class="paymentClass(order.payment_status)">
-                        {{ paymentLabel(order.payment_status) }}
+                      <span class="px-2 py-0.5 text-[9px] font-bold rounded" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
+                        {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
                       </span>
                     </div>
                     <div class="flex justify-between items-end">
@@ -574,6 +607,7 @@ const openCustomerMessageModal = (cust) => {
       :initial-phone="messageModalData?.phone || ''"
       :has-saved-phone="Boolean(messageModalData?.hasSavedPhone)"
       :initial-message="messageModalData?.message || ''"
+      :invoice-url="messageModalData?.invoiceUrl || ''"
       skip-label="إغلاق النافذة"
       variant="message"
       @close="messageModalData = null"

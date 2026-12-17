@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { laundryStore, addLaundryOrder, editLaundryCustomer } from '../../store/laundryDb.js'
 import LaundryMessageModal from '../../components/LaundryMessageModal.vue'
 import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../../utils/phoneValidation.js'
+import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
 import { Plus, Minus, Search, User, WashingMachine, CheckCircle, Smartphone, Edit3, X, FileText, Check, Sparkles, Layers, Phone } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -35,6 +36,7 @@ const showSuccessModal = ref(false)
 const savedOrder = ref(null)
 const whatsappMessage = ref('')
 const whatsappPhone = ref('')
+const invoiceUrl = ref('')
 
 // Computed
 const filteredCustomers = computed(() => {
@@ -208,9 +210,11 @@ const submitOrder = async () => {
 
     const updatedCust = laundryStore.customers.find(c => c.id === result.custId)
     const finalTotalDebt = updatedCust ? Number(updatedCust.total_debt) : 0
+    const generatedInvoiceUrl = updatedCust ? buildInvoiceUrl(updatedCust, laundryStore) : ''
+    invoiceUrl.value = generatedInvoiceUrl
 
     let msg = `مرحباً ${customer.name}،\n`
-    msg += `تم تسجيل طلبك في مغسلة المبحوح.\n\n`
+    msg += `تم تسجيل طلبك في مغسلة المبحوح أبو الفخر.\n\n`
 
     processedItems.forEach(item => {
       if (item.type === 'clothes') {
@@ -238,7 +242,10 @@ const submitOrder = async () => {
 
     msg += `\nحالة الطلب: قيد الغسيل ⏳\n`
     msg += `📱 تحويل محفظة + جوال بي: 05997194386\n`
-    msg += `شكراً لاختيارك مغسلة المبحوح! 🌹`
+    if (generatedInvoiceUrl) {
+      msg += `\n📄 رابط فاتورتك ومعاملاتك:\n${generatedInvoiceUrl}\n`
+    }
+    msg += `شكراً لاختيارك مغسلة المبحوح أبو الفخر! 🌹`
 
     whatsappMessage.value = msg
 
@@ -636,6 +643,7 @@ const finishAndGoToHistory = () => {
       :initial-phone="whatsappPhone"
       :has-saved-phone="Boolean(savedOrder?.customer_phone)"
       :initial-message="whatsappMessage"
+      :invoice-url="invoiceUrl"
       skip-label="تخطي، إغلاق النافذة"
       variant="success"
       @close="finishAndGoToHistory"

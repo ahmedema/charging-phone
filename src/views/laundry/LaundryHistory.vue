@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder } from '../../store/laundryDb.js'
+import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder, getEffectiveOrderPaymentStatus } from '../../store/laundryDb.js'
+import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
 import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck, MessageSquare, Send } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
@@ -101,6 +102,10 @@ const sendReadyWhatsApp = (prefix = '972') => {
     msg += `المتبقي للدفع عند الاستلام: ${Number(order.remaining_debt).toFixed(1)} ₪\n`
   }
   msg += `📱 تحويل محفظة + جوال بي: 05997194386\n`
+  const invUrl = buildInvoiceUrl(cust, laundryStore)
+  if (invUrl) {
+    msg += `📄 رابط فاتورتك:\n${invUrl}\n`
+  }
   msg += `\nنحن في انتظارك، أهلاً وسهلاً بك! 🧺`
 
   let targetNumber = cust.phone.replace(/\D/g, '')
@@ -178,7 +183,11 @@ const sendWhatsAppReceipt = (order, prefix = '972') => {
   }
   msg += `\nحالة الطلب: ${statusOptions.find(s => s.id === order.order_status)?.name || 'غير محدد'}\n`
   msg += `📱 تحويل محفظة + جوال بي: 05997194386\n`
-  msg += `شكراً لاختيارك مغسلة المبحوح! 🌹`
+  const invUrl = buildInvoiceUrl(cust, laundryStore)
+  if (invUrl) {
+    msg += `📄 رابط فاتورتك:\n${invUrl}\n`
+  }
+  msg += `شكراً لاختيارك مغسلة المبحوح أبو الفخر! 🌹`
 
   let targetNumber = cust.phone.replace(/\D/g, '')
   if (targetNumber.startsWith('05')) {
@@ -274,11 +283,11 @@ const sendSmsReceipt = (order) => {
               <td class="px-5 py-4 text-slate-500 font-mono text-xs whitespace-nowrap" dir="ltr">{{ formatDate(order.created_at) }}</td>
               <td class="px-5 py-4 font-extrabold text-slate-800">{{ order.customer_name }}</td>
               <td class="px-5 py-4 text-center font-black text-teal-700 tabular-nums" dir="ltr">{{ Number(order.total_amount).toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ Number(order.paid_amount).toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ Number(order.remaining_debt).toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? Number(order.total_amount).toFixed(1) : Number(order.paid_amount).toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? '0.0' : Number(order.remaining_debt).toFixed(1) }}</td>
               <td class="px-5 py-4 text-center">
-                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(order.payment_status)">
-                  {{ paymentLabel(order.payment_status) }}
+                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
+                  {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
                 </span>
               </td>
               <td class="px-5 py-4 text-center">
@@ -353,17 +362,17 @@ const sendSmsReceipt = (order) => {
           </div>
           <div class="border-x border-slate-200">
             <p class="text-[10px] font-bold text-slate-500">المدفوع</p>
-            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ Number(order.paid_amount).toFixed(1) }}</p>
+            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? Number(order.total_amount).toFixed(1) : Number(order.paid_amount).toFixed(1) }}</p>
           </div>
           <div>
             <p class="text-[10px] font-bold text-slate-500">الباقي (دين)</p>
-            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ Number(order.remaining_debt).toFixed(1) }}</p>
+            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? '0.0' : Number(order.remaining_debt).toFixed(1) }}</p>
           </div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(order.payment_status)">
-            {{ paymentLabel(order.payment_status) }}
+          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
+            {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
           </span>
           <select :value="order.order_status" @change="e => handleStatusChange(order, e.target.value)"
             class="text-xs font-extrabold border rounded-xl px-2.5 py-1 outline-none transition-colors"

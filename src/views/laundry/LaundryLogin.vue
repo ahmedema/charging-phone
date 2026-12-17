@@ -49,7 +49,7 @@ const handleLogin = async () => {
             <WashingMachine class="w-10 h-10 text-white" />
           </div>
           <div class="text-center">
-            <h1 class="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">مغسلة المبحوح</h1>
+            <h1 class="text-2xl md:text-3xl font-black text-slate-900 tracking-tight">مغسلة المبحوح أبو الفخر</h1>
             <p class="text-slate-500 text-sm font-medium mt-1">نظام إدارة المغسلة الذكي</p>
           </div>
         </div>

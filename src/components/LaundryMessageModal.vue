@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { editLaundryCustomer } from '../store/laundryDb.js'
 import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../utils/phoneValidation.js'
-import { X, CheckCircle2, Send, MessageSquare, Phone, Copy, Check } from 'lucide-vue-next'
+import { X, CheckCircle2, Send, MessageSquare, Phone, Copy, Check, Receipt, ExternalLink } from 'lucide-vue-next'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -13,6 +13,7 @@ const props = defineProps({
   initialPhone: { type: String, default: '' },
   hasSavedPhone: { type: Boolean, default: true },
   initialMessage: { type: String, default: '' },
+  invoiceUrl: { type: String, default: '' },
   skipLabel: { type: String, default: 'تخطي، إغلاق النافذة' },
   variant: { type: String, default: 'success' } // 'success' | 'message'
 })
@@ -22,6 +23,7 @@ const emit = defineEmits(['close'])
 const phone = ref('')
 const message = ref('')
 const copied = ref(false)
+const copiedLink = ref(false)
 
 watch(
   () => [props.show, props.initialPhone, props.initialMessage],
@@ -30,6 +32,7 @@ watch(
       phone.value = props.initialPhone || ''
       message.value = props.initialMessage || ''
       copied.value = false
+      copiedLink.value = false
     }
   },
   { immediate: true }
@@ -81,6 +84,17 @@ const sendSms = async () => {
   const encodedMsg = encodeURIComponent(message.value)
   const url = targetNumber ? `sms:${targetNumber}?body=${encodedMsg}` : `sms:?body=${encodedMsg}`
   window.open(url, '_self')
+}
+
+const copyInvoiceLink = async () => {
+  if (!props.invoiceUrl) return
+  try {
+    await navigator.clipboard.writeText(props.invoiceUrl)
+    copiedLink.value = true
+    setTimeout(() => { copiedLink.value = false }, 2000)
+  } catch (e) {
+    // ignore clipboard errors
+  }
 }
 
 const copyMessage = async () => {
@@ -151,6 +165,37 @@ const copyMessage = async () => {
               />
             </div>
             <p v-if="modalPhoneError" class="text-xs font-extrabold text-red-600 mt-1.5">{{ modalPhoneError }}</p>
+          </div>
+
+          <!-- Invoice Link Quick Bar -->
+          <div v-if="invoiceUrl" class="bg-teal-50/70 border border-teal-200/80 rounded-2xl p-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
+                <Receipt class="w-4 h-4" />
+              </div>
+              <div class="min-w-0">
+                <p class="text-xs font-extrabold text-teal-900">رابط الفاتورة جاهز</p>
+                <p class="text-[11px] text-teal-700/80 font-medium truncate">مضمّن داخل نص الرسالة للزبون</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                @click="copyInvoiceLink"
+                class="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition-colors"
+                :class="copiedLink ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-teal-700 border-teal-200 hover:bg-teal-100'"
+              >
+                {{ copiedLink ? 'تم النسخ ✓' : 'نسخ الرابط' }}
+              </button>
+              <a
+                :href="invoiceUrl"
+                target="_blank"
+                class="p-1.5 rounded-xl bg-white text-teal-700 border border-teal-200 hover:bg-teal-100 transition-colors"
+                title="معاينة الفاتورة"
+              >
+                <ExternalLink class="w-4 h-4" />
+              </a>
+            </div>
           </div>
 
           <!-- Message Editor -->

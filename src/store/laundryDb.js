@@ -29,11 +29,18 @@ export const loadLaundryLocalCache = () => {
       if (parsed.orderItems) laundryStore.orderItems = parsed.orderItems;
       if (parsed.payments) laundryStore.payments = parsed.payments;
       if (parsed.prices) laundryStore.prices = parsed.prices;
+      return (parsed.customers?.length > 0 || parsed.orders?.length > 0);
     }
   } catch (e) {
     console.warn('Failed to load laundry cache', e);
   }
+  return false;
 };
+
+// Hydrate cache immediately at module load so page refreshes open instantly
+if (loadLaundryLocalCache()) {
+  laundryLoading.value = false;
+}
 
 export const saveLaundryLocalCache = () => {
   try {
@@ -51,49 +58,54 @@ export const saveLaundryLocalCache = () => {
 
 // ───────── Helpers ─────────
 const uid = () => Date.now().toString() + Math.random().toString(36).slice(2, 7);
-const isOffline = () => !navigator.onLine;
+
+/**
+ * Computes effective order payment status taking into account whether the
+ * customer's overall account debt has already been fully settled.
+ */
+export const getEffectiveOrderPaymentStatus = (order) => {
+  if (!order) return 'debt';
+  const cust = laundryStore.customers.find(c => c.id === order.customer_id);
+  if (cust && Number(cust.total_debt) <= 0) {
+    return 'paid';
+  }
+  if (Number(order.remaining_debt || 0) <= 0) {
+    return 'paid';
+  }
+  return order.payment_status || (Number(order.paid_amount || 0) > 0 ? 'partial' : 'debt');
+};
 
 // ───────── Init ─────────
 export const initLaundryData = async () => {
   loadLaundryQueue();
-  
-  // عرض البيانات من الذاكرة لضمان عدم بقاء الشاشة فارغة بدون إنترنت
-  loadLaundryLocalCache();
-  
-  // لا نظهر شريط التحميل إذا وجدنا بيانات مسبقاً في الذاكرة
-  if (laundryStore.customers.length === 0 && laundryStore.orders.length === 0) {
+
+  // عرض البيانات من الذاكرة فوراً لضمان سرعة الفتح وعدم بقاء الشاشة فارغة
+  const hasCache = loadLaundryLocalCache();
+  if (hasCache) {
+    laundryLoading.value = false;
+  } else if (laundryStore.customers.length === 0 && laundryStore.orders.length === 0) {
     laundryLoading.value = true;
   }
 
   try {
-    // Prices
-    const { data: pricesData } = await supabase.from('laundry_prices').select('*');
-    if (pricesData) {
-      pricesData.forEach(p => { laundryStore.prices[p.key] = Number(p.price); });
+    // جلب جميع الجداول بالتوازي لتسريع تحميل المشروع بشكل كبير
+    const [pricesRes, customersRes, ordersRes, itemsRes, paymentsRes] = await Promise.all([
+      supabase.from('laundry_prices').select('*'),
+      supabase.from('laundry_customers').select('*').order('created_at', { ascending: false }).limit(500),
+      supabase.from('laundry_orders').select('*').order('created_at', { ascending: false }).limit(500),
+      supabase.from('laundry_order_items').select('*').order('created_at', { ascending: false }).limit(2000),
+      supabase.from('laundry_payments').select('*').order('created_at', { ascending: false }).limit(500),
+    ]);
+
+    if (pricesRes.data) {
+      pricesRes.data.forEach(p => { laundryStore.prices[p.key] = Number(p.price); });
     }
+    if (customersRes.data) laundryStore.customers = customersRes.data;
+    if (ordersRes.data) laundryStore.orders = ordersRes.data;
+    if (itemsRes.data) laundryStore.orderItems = itemsRes.data;
+    if (paymentsRes.data) laundryStore.payments = paymentsRes.data;
 
-    // Customers
-    const { data: customers } = await supabase
-      .from('laundry_customers').select('*').order('created_at', { ascending: false }).limit(500);
-    if (customers) laundryStore.customers = customers;
-
-    // Orders
-    const { data: orders } = await supabase
-      .from('laundry_orders').select('*').order('created_at', { ascending: false }).limit(500);
-    if (orders) laundryStore.orders = orders;
-
-    // Order Items
-    const { data: items } = await supabase.from('laundry_order_items').select('*').order('created_at', { ascending: false }).limit(2000);
-    if (items) laundryStore.orderItems = items;
-
-    // Payments
-    const { data: payments } = await supabase
-      .from('laundry_payments').select('*').order('created_at', { ascending: false }).limit(500);
-    if (payments) laundryStore.payments = payments;
-    
-    // حفظ التحديثات للذاكرة
     saveLaundryLocalCache();
-
   } catch (err) {
     console.error('خطأ في تحميل بيانات المغسلة:', err);
   } finally {
@@ -135,7 +147,7 @@ export const deleteLaundryCustomer = async (customerId, withOrders = false) => {
     laundryStore.orderItems = laundryStore.orderItems.filter(i => !orderIds.includes(i.order_id));
     laundryStore.orders = laundryStore.orders.filter(o => o.customer_id !== customerId);
     laundryStore.payments = laundryStore.payments.filter(p => p.customer_id !== customerId);
-    
+
     for (const oid of orderIds) {
       try {
         const { error } = await supabase.from('laundry_order_items').delete().eq('order_id', oid);
@@ -152,7 +164,7 @@ export const deleteLaundryCustomer = async (customerId, withOrders = false) => {
   }
   laundryStore.customers = laundryStore.customers.filter(c => c.id !== customerId);
   saveLaundryLocalCache();
-  
+
   try {
     const { error } = await supabase.from('laundry_customers').delete().eq('id', customerId);
     if (error) throw error;
@@ -214,7 +226,7 @@ export const addLaundryOrder = async ({ customer, items, totalAmount, paidAmount
 
   laundryStore.orders.unshift(order);
   laundryStore.orderItems.push(...orderItems);
-  
+
   saveLaundryLocalCache();
 
   if (remainingDebt > 0) updateLaundryCustomerDebt(custId, remainingDebt);
@@ -245,8 +257,10 @@ export const updateLaundryOrder = async (orderId, data) => {
     laundryStore.orders[idx] = { ...old, ...data };
     saveLaundryLocalCache();
 
-    if (data.customer_id && data.remaining_debt > 0) {
-      updateLaundryCustomerDebt(data.customer_id, Number(data.remaining_debt));
+    const targetCustId = data.customer_id || old.customer_id;
+    const newRemaining = data.remaining_debt !== undefined ? Number(data.remaining_debt) : Number(old.remaining_debt);
+    if (targetCustId && newRemaining > 0) {
+      await updateLaundryCustomerDebt(targetCustId, newRemaining);
     }
 
     try {
@@ -296,26 +310,76 @@ export const deleteLaundryOrder = async (orderId) => {
 
 // ───────── Payments ─────────
 export const addLaundryPayment = async ({ customerId, customerName, amount, notes }) => {
+  const paidNum = Number(amount);
   const payment = {
     id: uid(),
     customer_id: customerId,
     customer_name: customerName,
-    amount: Number(amount),
+    amount: paidNum,
     notes: notes || null,
     payment_date: new Date().toISOString(),
     created_at: new Date().toISOString(),
   };
 
   laundryStore.payments.unshift(payment);
-  saveLaundryLocalCache();
-  
-  updateLaundryCustomerDebt(customerId, -Number(amount));
 
+  // خصم الدين من حساب الزبون وتحديث حالة الطلبات غير المسددة تلقائياً (الأقدم أولاً)
+  await updateLaundryCustomerDebt(customerId, -paidNum);
+
+  const cust = laundryStore.customers.find(c => c.id === customerId);
+  const customerFullySettled = cust && Number(cust.total_debt) <= 0;
+
+  const unpaidOrders = laundryStore.orders
+    .filter(o => o.customer_id === customerId && (Number(o.remaining_debt) > 0 || o.payment_status !== 'paid'))
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+  let remainingPayment = paidNum;
+  const orderUpdates = [];
+
+  for (const order of unpaidOrders) {
+    const orderRem = Number(order.remaining_debt || 0);
+    if (customerFullySettled) {
+      // إذا أصبح رصيد الزبون 0 أو دائناً، تُسدّد جميع الطلبات المتبقية تلقائياً
+      const patch = {
+        paid_amount: Number(order.total_amount),
+        remaining_debt: 0,
+        payment_status: 'paid',
+      };
+      Object.assign(order, patch);
+      orderUpdates.push({ orderId: order.id, data: patch });
+    } else if (remainingPayment > 0 && orderRem > 0) {
+      const applied = Math.min(orderRem, remainingPayment);
+      const newPaid = Number((Number(order.paid_amount || 0) + applied).toFixed(2));
+      const newRemaining = Number(Math.max(0, orderRem - applied).toFixed(2));
+      const newStatus = newRemaining === 0 ? 'paid' : (newPaid > 0 ? 'partial' : 'debt');
+      const patch = {
+        paid_amount: newPaid,
+        remaining_debt: newRemaining,
+        payment_status: newStatus,
+      };
+      Object.assign(order, patch);
+      orderUpdates.push({ orderId: order.id, data: patch });
+      remainingPayment = Number((remainingPayment - applied).toFixed(2));
+    }
+  }
+
+  saveLaundryLocalCache();
+
+  // Persist payment + updated order statuses
   try {
     const { error } = await supabase.from('laundry_payments').insert(payment);
     if (error) throw error;
   } catch (err) {
     enqueueLaundry('addLaundryPayment', { payment });
+  }
+
+  for (const upd of orderUpdates) {
+    try {
+      const { error } = await supabase.from('laundry_orders').update(upd.data).eq('id', upd.orderId);
+      if (error) throw error;
+    } catch (err) {
+      enqueueLaundry('updateLaundryOrder', { orderId: upd.orderId, data: upd.data });
+    }
   }
 
   return payment;
@@ -327,7 +391,7 @@ export const updateLaundryPrices = async (newPrices) => {
     laundryStore.prices[key] = newPrices[key];
     const updated_at = new Date().toISOString();
     saveLaundryLocalCache();
-    
+
     try {
       const { error } = await supabase.from('laundry_prices').update({ price: newPrices[key], updated_at }).eq('key', key);
       if (error) throw error;

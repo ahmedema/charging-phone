@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { laundryStore } from '../../store/laundryDb.js'
+import { laundryStore, getEffectiveOrderPaymentStatus } from '../../store/laundryDb.js'
 import { isToday, isThisWeek, isThisMonth, parseISO } from 'date-fns'
 import { Wallet, TrendingDown, Activity, Users, AlertCircle, Clock, CheckCircle, WashingMachine, ArrowUpLeft, PlusCircle } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
@@ -174,7 +174,7 @@ const formatDate = (iso) => {
             </div>
             <div class="flex items-center gap-2 flex-wrap justify-end">
               <span class="text-sm font-black text-slate-800 tabular-nums" dir="ltr">{{ Number(order.total_amount).toFixed(1) }} ₪</span>
-              <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-lg" :class="paymentClass(order.payment_status)">{{ paymentLabel(order.payment_status) }}</span>
+              <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-lg" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">{{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}</span>
               <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-lg" :class="statusClass(order.order_status)">{{ statusLabel(order.order_status) }}</span>
             </div>
           </div>

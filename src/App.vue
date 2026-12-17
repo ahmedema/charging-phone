@@ -9,7 +9,7 @@ import { syncLaundryQueue } from './store/laundryOfflineQueue'
 import { isOnline } from './composables/useOnlineStatus'
 import OfflineBanner from './components/OfflineBanner.vue'
 import LaundryLayout from './components/LaundryLayout.vue'
-import { Home, PlusSquare, CreditCard, Search, Users, Settings, Menu, X, Zap, LogOut, AlertTriangle, Send, Download, DownloadCloud, MessageSquare } from 'lucide-vue-next'
+import { Home, PlusSquare, CreditCard, Search, Users, Settings, Menu, X, Zap, LogOut, AlertTriangle, Send, Download, DownloadCloud, MessageSquare, WashingMachine } from 'lucide-vue-next'
 import { usePwaInstall } from './composables/usePwaInstall'
 
 const { isInstallable, promptInstall } = usePwaInstall()
@@ -23,6 +23,7 @@ const isLaundryRoute = computed(() => {
 })
 
 const isAppLoading = computed(() => {
+  if (route.meta.publicInvoice || route.meta.hideLayout) return false
   return isLaundryRoute.value ? laundryLoading.value : isLoading.value
 })
 
@@ -47,12 +48,23 @@ const handleLogout = async () => {
 }
 
 onMounted(async () => {
+  if (route.meta.publicInvoice) {
+    isLoading.value = false
+    laundryLoading.value = false
+    return
+  }
+
   const { data: { session } } = await supabase.auth.getSession()
   if (session) {
-    // Initialize both apps data so switching is seamless
-    initData()
-    initLaundryData()
-    
+    if (isLaundryRoute.value) {
+      // تشغيل بيانات المغسلة فوراً وتأجيل بيانات الشحن لفتح سريع
+      initLaundryData()
+      setTimeout(() => initData(), 1500)
+    } else {
+      initData()
+      setTimeout(() => initLaundryData(), 1500)
+    }
+
     // مزامنة أي عمليات معلّقة من قبل (إن وُجدت)
     if (isOnline.value) {
       setTimeout(() => {
@@ -147,11 +159,37 @@ const handleDownloadBackup = () => {
   <!-- شريط حالة الاتصال -->
   <OfflineBanner />
 
-  <!-- Global Loader -->
-  <div v-if="isAppLoading" class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-white/90 backdrop-blur-sm">
-    <div class="w-16 h-16 border-4 border-slate-100 border-t-cyan-600 rounded-full animate-spin"></div>
-    <div class="mt-4 text-lg md:text-xl font-bold text-slate-700">جاري الاتصال السحابي...</div>
-  </div>
+  <!-- Global Branded Loader -->
+  <transition name="page">
+    <div v-if="isAppLoading" class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-gradient-to-br from-slate-50/95 via-emerald-50/95 to-teal-50/95 backdrop-blur-xl">
+      <div v-if="isLaundryRoute" class="flex flex-col items-center text-center px-6">
+        <div class="relative w-24 h-24 flex items-center justify-center mb-5">
+          <div class="absolute inset-0 rounded-[2rem] border-4 border-emerald-200/70"></div>
+          <div class="absolute inset-0 rounded-[2rem] border-4 border-transparent border-t-emerald-600 border-l-teal-500 animate-spin"></div>
+          <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-xl shadow-emerald-600/30 animate-pulse">
+            <WashingMachine class="w-9 h-9" />
+          </div>
+        </div>
+        <h2 class="text-2xl font-black text-slate-900 tracking-tight">مغسلة المبحوح أبو الفخر</h2>
+        <p class="text-xs font-bold text-teal-700/80 mt-1.5">نظام الإدارة الذكي</p>
+        <div class="flex items-center gap-1.5 mt-4">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.3s]"></span>
+          <span class="w-2 h-2 rounded-full bg-teal-500 animate-bounce [animation-delay:-0.15s]"></span>
+          <span class="w-2 h-2 rounded-full bg-emerald-600 animate-bounce"></span>
+        </div>
+      </div>
+
+      <div v-else class="flex flex-col items-center text-center px-6">
+        <div class="relative w-20 h-20 flex items-center justify-center mb-4">
+          <div class="absolute inset-0 rounded-3xl border-4 border-cyan-100 border-t-cyan-600 animate-spin"></div>
+          <div class="w-12 h-12 rounded-2xl bg-cyan-600 text-white flex items-center justify-center shadow-lg">
+            <Zap class="w-6 h-6 fill-current" />
+          </div>
+        </div>
+        <h2 class="text-xl font-black text-slate-800">محطة شحن المكار</h2>
+      </div>
+    </div>
+  </transition>
 
   <!-- إشعار الديون العائم (غير المزعج) - لتطبيق الشحن فقط -->
   <transition name="page">
