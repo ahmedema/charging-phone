@@ -1,8 +1,8 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder, getEffectiveOrderPaymentStatus } from '../../store/laundryDb.js'
+import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder, addLaundryPayment, getEffectiveOrderState } from '../../store/laundryDb.js'
 import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
-import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck, MessageSquare, Send } from 'lucide-vue-next'
+import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck, MessageSquare, Send, Wallet } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
 
@@ -49,14 +49,54 @@ const statusClass = (s) => ({
 
 const readyModalOrder = ref(null)
 
+const orderToSettle = ref(null)
+const settlingOrder = ref(false)
+
+const confirmSettleOrder = (order) => {
+  orderToSettle.value = order
+}
+
+const handleSettleOrder = async () => {
+  if (!orderToSettle.value || settlingOrder.value) return
+  settlingOrder.value = true
+  try {
+    const order = orderToSettle.value
+    const eff = getEffectiveOrderState(order)
+    const amountDue = eff.remaining_debt > 0 ? eff.remaining_debt : Math.max(0, Number(order.total_amount) - Number(order.paid_amount || 0))
+
+    if (order.customer_id && amountDue > 0) {
+      await addLaundryPayment({
+        customerId: order.customer_id,
+        customerName: order.customer_name,
+        amount: amountDue,
+        notes: 'تسديد طلب من السجل',
+        targetOrderId: order.id
+      })
+    } else {
+      await updateLaundryOrder(order.id, {
+        paid_amount: Number(order.total_amount),
+        remaining_debt: 0,
+        payment_status: 'paid'
+      })
+    }
+    orderToSettle.value = null
+  } catch (e) {
+    console.error(e)
+    alert('حدث خطأ أثناء تسجيل الدفع')
+  } finally {
+    settlingOrder.value = false
+  }
+}
+
 const orderToEdit = ref(null)
 const editOrderData = ref({ total_amount: 0, paid_amount: 0, notes: '' })
 
 const openEditOrder = (order) => {
+  const eff = getEffectiveOrderState(order)
   orderToEdit.value = order
   editOrderData.value = {
     total_amount: Number(order.total_amount),
-    paid_amount: Number(order.paid_amount),
+    paid_amount: eff.paid_amount,
     notes: order.notes || ''
   }
 }
@@ -283,11 +323,11 @@ const sendSmsReceipt = (order) => {
               <td class="px-5 py-4 text-slate-500 font-mono text-xs whitespace-nowrap" dir="ltr">{{ formatDate(order.created_at) }}</td>
               <td class="px-5 py-4 font-extrabold text-slate-800">{{ order.customer_name }}</td>
               <td class="px-5 py-4 text-center font-black text-teal-700 tabular-nums" dir="ltr">{{ Number(order.total_amount).toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? Number(order.total_amount).toFixed(1) : Number(order.paid_amount).toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? '0.0' : Number(order.remaining_debt).toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).paid_amount.toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).remaining_debt.toFixed(1) }}</td>
               <td class="px-5 py-4 text-center">
-                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
-                  {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
+                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderState(order).payment_status)">
+                  {{ paymentLabel(getEffectiveOrderState(order).payment_status) }}
                 </span>
               </td>
               <td class="px-5 py-4 text-center">
@@ -310,6 +350,14 @@ const sendSmsReceipt = (order) => {
                       <button @click="sendSmsReceipt(order)" class="text-xs font-extrabold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 py-1.5 px-2 rounded-xl transition-colors">رسالة SMS</button>
                     </div>
                   </div>
+                  <button
+                    v-if="getEffectiveOrderState(order).payment_status !== 'paid'"
+                    @click="confirmSettleOrder(order)"
+                    class="p-2 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200/60 transition-all"
+                    title="تسديد قيمة هذا الطلب"
+                  >
+                    <Wallet class="w-4 h-4" />
+                  </button>
                   <button @click="openEditOrder(order)" class="p-2 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200/50 transition-all" title="تعديل الطلب">
                     <Edit class="w-4 h-4" />
                   </button>
@@ -342,6 +390,14 @@ const sendSmsReceipt = (order) => {
               <button @click="sendSmsReceipt(order)" class="text-xs font-extrabold text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 py-1.5 rounded-xl">رسالة SMS</button>
             </div>
           </div>
+          <button
+            v-if="getEffectiveOrderState(order).payment_status !== 'paid'"
+            @click="confirmSettleOrder(order)"
+            class="text-teal-700 bg-teal-50 border border-teal-200/60 p-2 rounded-xl"
+            title="تسديد الطلب"
+          >
+            <Wallet class="w-4 h-4" />
+          </button>
           <button @click="openEditOrder(order)" class="text-blue-600 bg-blue-50 border border-blue-200/60 p-2 rounded-xl">
             <Edit class="w-4 h-4" />
           </button>
@@ -362,17 +418,17 @@ const sendSmsReceipt = (order) => {
           </div>
           <div class="border-x border-slate-200">
             <p class="text-[10px] font-bold text-slate-500">المدفوع</p>
-            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? Number(order.total_amount).toFixed(1) : Number(order.paid_amount).toFixed(1) }}</p>
+            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).paid_amount.toFixed(1) }}</p>
           </div>
           <div>
             <p class="text-[10px] font-bold text-slate-500">الباقي (دين)</p>
-            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderPaymentStatus(order) === 'paid' ? '0.0' : Number(order.remaining_debt).toFixed(1) }}</p>
+            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).remaining_debt.toFixed(1) }}</p>
           </div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderPaymentStatus(order))">
-            {{ paymentLabel(getEffectiveOrderPaymentStatus(order)) }}
+          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderState(order).payment_status)">
+            {{ paymentLabel(getEffectiveOrderState(order).payment_status) }}
           </span>
           <select :value="order.order_status" @change="e => handleStatusChange(order, e.target.value)"
             class="text-xs font-extrabold border rounded-xl px-2.5 py-1 outline-none transition-colors"
@@ -385,6 +441,40 @@ const sendSmsReceipt = (order) => {
         لا توجد طلبات مطابقة
       </div>
     </div>
+
+    <!-- Settle Order Modal -->
+    <transition name="page">
+      <div v-if="orderToSettle" class="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" @click="orderToSettle = null"></div>
+        <div class="bg-white rounded-[2rem] shadow-2xl border border-slate-200 w-full max-w-sm relative z-10 overflow-hidden">
+          <div class="bg-gradient-to-br from-emerald-50 to-teal-50 p-6 flex flex-col items-center justify-center border-b border-emerald-100 text-center relative">
+            <button @click="orderToSettle = null" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 bg-white rounded-full p-1.5 shadow-sm"><X class="w-5 h-5"/></button>
+            <div class="w-14 h-14 bg-emerald-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-emerald-500/30 mb-3">
+              <Wallet class="w-7 h-7" />
+            </div>
+            <h3 class="text-lg font-black text-emerald-900">تأكيد تسديد الطلب</h3>
+            <p class="text-sm text-emerald-700/80 font-bold mt-1">
+              الزبون: <span class="font-black">{{ orderToSettle.customer_name }}</span>
+            </p>
+          </div>
+          <div class="p-5 space-y-4 text-center">
+            <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200">
+              <p class="text-xs font-bold text-slate-500">المبلغ المتبقي للتسديد</p>
+              <p class="text-2xl font-black text-emerald-600 mt-1 tabular-nums" dir="ltr">
+                {{ getEffectiveOrderState(orderToSettle).remaining_debt.toFixed(1) }} ₪
+              </p>
+            </div>
+            <p class="text-xs text-slate-500 font-bold">سيتم تسجيل دفعة بالمبلغ وتحويل حالة الطلب إلى مدفوع كامل تلقائياً.</p>
+            <div class="flex gap-3">
+              <button @click="handleSettleOrder" :disabled="settlingOrder" class="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold py-3 rounded-2xl transition-all shadow-lg shadow-emerald-600/20">
+                {{ settlingOrder ? 'جاري التسديد...' : 'نعم، تم الدفع' }}
+              </button>
+              <button @click="orderToSettle = null" class="flex-1 bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 font-extrabold py-3 rounded-2xl transition-all">إلغاء</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </transition>
 
     <!-- Delete Confirmation Modal -->
     <transition name="page">

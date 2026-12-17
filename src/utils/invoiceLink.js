@@ -1,4 +1,4 @@
-import { getEffectiveOrderPaymentStatus } from '../store/laundryDb.js'
+import { getEffectiveOrderState } from '../store/laundryDb.js'
 
 const toBase64Url = (str) => {
   const bytes = new TextEncoder().encode(str)
@@ -59,6 +59,7 @@ export const buildInvoiceUrl = (customer, store) => {
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, 20)
     .map(o => {
+      const eff = getEffectiveOrderState(o)
       const items = (store?.orderItems || [])
         .filter(i => i.order_id === o.id)
         .map(summarizeOrderItem)
@@ -66,9 +67,9 @@ export const buildInvoiceUrl = (customer, store) => {
         id: o.id,
         dt: o.created_at,
         tot: Number(o.total_amount || 0),
-        pd: Number(o.paid_amount || 0),
-        rem: Number(o.remaining_debt || 0),
-        ps: getEffectiveOrderPaymentStatus(o),
+        pd: eff.paid_amount,
+        rem: eff.remaining_debt,
+        ps: eff.payment_status,
         os: o.order_status || 'new',
         nt: o.notes || '',
         it: items

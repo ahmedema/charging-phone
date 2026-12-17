@@ -32,7 +32,29 @@ const paymentMeta = {
 }
 
 const normalizeLiveCustomerData = (customer, orders, orderItems, payments) => {
-  const isSettled = Number(customer.total_debt || 0) <= 0
+  const actualDebt = Math.max(0, Math.round((Number(customer.total_debt || 0)) * 100) / 100)
+  const sortedAsc = (orders || [])
+    .slice()
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+
+  const unpaidOrders = sortedAsc.filter(o => Number(o.remaining_debt || 0) > 0.01 && o.payment_status !== 'paid')
+  const sumUnpaid = unpaidOrders.reduce((s, o) => s + Number(o.remaining_debt || 0), 0)
+  let excessPaid = Math.max(0, Math.round((sumUnpaid - actualDebt) * 100) / 100)
+  const effMap = {}
+
+  for (const o of unpaidOrders) {
+    const oRem = Number(o.remaining_debt || 0)
+    const applied = actualDebt <= 0.01 ? oRem : Math.min(oRem, excessPaid)
+    excessPaid = Math.max(0, Math.round((excessPaid - applied) * 100) / 100)
+    const effRem = Math.max(0, Math.round((oRem - applied) * 100) / 100)
+    const effPaid = Math.max(0, Math.round((Number(o.total_amount || 0) - effRem) * 100) / 100)
+    effMap[o.id] = {
+      paid_amount: effPaid,
+      remaining_debt: effRem <= 0.01 ? 0 : effRem,
+      payment_status: effRem <= 0.01 ? 'paid' : (effPaid > 0.01 ? 'partial' : 'debt')
+    }
+  }
+
   const mappedOrders = (orders || [])
     .slice()
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
@@ -54,13 +76,17 @@ const normalizeLiveCustomerData = (customer, orders, orderItems, payments) => {
           }
         })
 
-      const effectiveStatus = (isSettled || Number(o.remaining_debt || 0) <= 0)
-        ? 'paid'
-        : (o.payment_status || (Number(o.paid_amount || 0) > 0 ? 'partial' : 'debt'))
+      const eff = effMap[o.id] || {
+        paid_amount: Number(o.remaining_debt || 0) <= 0.01 || o.payment_status === 'paid' ? Number(o.total_amount || 0) : Number(o.paid_amount || 0),
+        remaining_debt: Number(o.remaining_debt || 0) <= 0.01 || o.payment_status === 'paid' ? 0 : Number(o.remaining_debt || 0),
+        payment_status: Number(o.remaining_debt || 0) <= 0.01 || o.payment_status === 'paid' ? 'paid' : (o.payment_status || 'debt')
+      }
 
       return {
         ...o,
-        payment_status: effectiveStatus,
+        paid_amount: eff.paid_amount,
+        remaining_debt: eff.remaining_debt,
+        payment_status: eff.payment_status,
         items
       }
     })

@@ -59,20 +59,66 @@ export const saveLaundryLocalCache = () => {
 // ───────── Helpers ─────────
 const uid = () => Date.now().toString() + Math.random().toString(36).slice(2, 7);
 
+const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
 /**
- * Computes effective order payment status taking into account whether the
- * customer's overall account debt has already been fully settled.
+ * Computes effective order payment status, paid amount, and remaining debt
+ * by reconciling customer's actual `total_debt` against their unpaid orders
+ * (oldest unpaid debt settled first).
  */
-export const getEffectiveOrderPaymentStatus = (order) => {
-  if (!order) return 'debt';
+export const getEffectiveOrderState = (order) => {
+  const total = roundMoney(order?.total_amount);
+  const rawPaid = roundMoney(order?.paid_amount);
+  const rawRem = roundMoney(order?.remaining_debt);
+
+  if (!order) {
+    return { payment_status: 'debt', paid_amount: 0, remaining_debt: 0 };
+  }
+  if (rawRem <= 0.01 || order.payment_status === 'paid') {
+    return { payment_status: 'paid', paid_amount: total, remaining_debt: 0 };
+  }
+
   const cust = laundryStore.customers.find(c => c.id === order.customer_id);
-  if (cust && Number(cust.total_debt) <= 0) {
-    return 'paid';
+  if (!cust) {
+    const status = order.payment_status || (rawPaid > 0.01 ? 'partial' : 'debt');
+    return { payment_status: status, paid_amount: rawPaid, remaining_debt: rawRem };
   }
-  if (Number(order.remaining_debt || 0) <= 0) {
-    return 'paid';
+
+  const actualDebt = Math.max(0, roundMoney(cust.total_debt));
+  if (actualDebt <= 0.01) {
+    return { payment_status: 'paid', paid_amount: total, remaining_debt: 0 };
   }
-  return order.payment_status || (Number(order.paid_amount || 0) > 0 ? 'partial' : 'debt');
+
+  const unpaidOrders = laundryStore.orders
+    .filter(o => o.customer_id === cust.id && roundMoney(o.remaining_debt) > 0.01 && o.payment_status !== 'paid')
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+  const sumUnpaidRem = roundMoney(unpaidOrders.reduce((s, o) => s + roundMoney(o.remaining_debt), 0));
+  let excessPaid = Math.max(0, roundMoney(sumUnpaidRem - actualDebt));
+
+  for (const o of unpaidOrders) {
+    const oRem = roundMoney(o.remaining_debt);
+    const applied = Math.min(oRem, excessPaid);
+    excessPaid = roundMoney(excessPaid - applied);
+
+    if (o.id === order.id) {
+      const effRem = Math.max(0, roundMoney(oRem - applied));
+      const effPaid = Math.max(0, roundMoney(total - effRem));
+      const effStatus = effRem <= 0.01 ? 'paid' : (effPaid > 0.01 ? 'partial' : 'debt');
+      return {
+        payment_status: effStatus,
+        paid_amount: effPaid,
+        remaining_debt: effRem <= 0.01 ? 0 : effRem,
+      };
+    }
+  }
+
+  const status = order.payment_status || (rawPaid > 0.01 ? 'partial' : 'debt');
+  return { payment_status: status, paid_amount: rawPaid, remaining_debt: rawRem };
+};
+
+export const getEffectiveOrderPaymentStatus = (order) => {
+  return getEffectiveOrderState(order).payment_status;
 };
 
 // ───────── Init ─────────
@@ -91,8 +137,8 @@ export const initLaundryData = async () => {
     // جلب جميع الجداول بالتوازي لتسريع تحميل المشروع بشكل كبير
     const [pricesRes, customersRes, ordersRes, itemsRes, paymentsRes] = await Promise.all([
       supabase.from('laundry_prices').select('*'),
-      supabase.from('laundry_customers').select('*').order('created_at', { ascending: false }).limit(500),
-      supabase.from('laundry_orders').select('*').order('created_at', { ascending: false }).limit(500),
+      supabase.from('laundry_customers').select('*').order('created_at', { ascending: false }).limit(1000),
+      supabase.from('laundry_orders').select('*').order('created_at', { ascending: false }).limit(1000),
       supabase.from('laundry_order_items').select('*').order('created_at', { ascending: false }).limit(2000),
       supabase.from('laundry_payments').select('*').order('created_at', { ascending: false }).limit(500),
     ]);
@@ -176,7 +222,8 @@ export const deleteLaundryCustomer = async (customerId, withOrders = false) => {
 export const updateLaundryCustomerDebt = async (customerId, debtDelta) => {
   const cust = laundryStore.customers.find(c => c.id === customerId);
   if (cust) {
-    cust.total_debt = Number(cust.total_debt) + debtDelta;
+    const nextDebt = roundMoney(Number(cust.total_debt) + Number(debtDelta));
+    cust.total_debt = Math.abs(nextDebt) <= 0.01 ? 0 : nextDebt;
     saveLaundryLocalCache();
     try {
       const { error } = await supabase.from('laundry_customers').update({ total_debt: cust.total_debt }).eq('id', customerId);
@@ -309,8 +356,8 @@ export const deleteLaundryOrder = async (orderId) => {
 };
 
 // ───────── Payments ─────────
-export const addLaundryPayment = async ({ customerId, customerName, amount, notes }) => {
-  const paidNum = Number(amount);
+export const addLaundryPayment = async ({ customerId, customerName, amount, notes, targetOrderId = null }) => {
+  const paidNum = roundMoney(amount);
   const payment = {
     id: uid(),
     customer_id: customerId,
@@ -323,43 +370,56 @@ export const addLaundryPayment = async ({ customerId, customerName, amount, note
 
   laundryStore.payments.unshift(payment);
 
-  // خصم الدين من حساب الزبون وتحديث حالة الطلبات غير المسددة تلقائياً (الأقدم أولاً)
+  // خصم الدين من حساب الزبون وتحديث حالة الطلبات غير المسددة تلقائياً
   await updateLaundryCustomerDebt(customerId, -paidNum);
 
   const cust = laundryStore.customers.find(c => c.id === customerId);
-  const customerFullySettled = cust && Number(cust.total_debt) <= 0;
+  const actualDebt = cust ? Math.max(0, roundMoney(cust.total_debt)) : 0;
+  const customerFullySettled = cust && actualDebt <= 0.01;
 
-  const unpaidOrders = laundryStore.orders
-    .filter(o => o.customer_id === customerId && (Number(o.remaining_debt) > 0 || o.payment_status !== 'paid'))
+  let unpaidOrders = laundryStore.orders
+    .filter(o => o.customer_id === customerId && (roundMoney(o.remaining_debt) > 0.01 || o.payment_status !== 'paid'))
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
-  let remainingPayment = paidNum;
+  // إذا تم الدفع من طلب محدد في السجل، نبدأ بتسديد ذلك الطلب أولاً
+  if (targetOrderId) {
+    const targetIdx = unpaidOrders.findIndex(o => o.id === targetOrderId);
+    if (targetIdx > 0) {
+      const [targetOrder] = unpaidOrders.splice(targetIdx, 1);
+      unpaidOrders.unshift(targetOrder);
+    }
+  }
+
+  const sumUnpaidRem = roundMoney(unpaidOrders.reduce((s, o) => s + roundMoney(o.remaining_debt), 0));
+  let totalToApply = customerFullySettled
+    ? sumUnpaidRem
+    : Math.max(paidNum, roundMoney(sumUnpaidRem - actualDebt));
+
   const orderUpdates = [];
 
   for (const order of unpaidOrders) {
-    const orderRem = Number(order.remaining_debt || 0);
+    const orderRem = roundMoney(order.remaining_debt);
     if (customerFullySettled) {
-      // إذا أصبح رصيد الزبون 0 أو دائناً، تُسدّد جميع الطلبات المتبقية تلقائياً
       const patch = {
-        paid_amount: Number(order.total_amount),
+        paid_amount: roundMoney(order.total_amount),
         remaining_debt: 0,
         payment_status: 'paid',
       };
       Object.assign(order, patch);
       orderUpdates.push({ orderId: order.id, data: patch });
-    } else if (remainingPayment > 0 && orderRem > 0) {
-      const applied = Math.min(orderRem, remainingPayment);
-      const newPaid = Number((Number(order.paid_amount || 0) + applied).toFixed(2));
-      const newRemaining = Number(Math.max(0, orderRem - applied).toFixed(2));
-      const newStatus = newRemaining === 0 ? 'paid' : (newPaid > 0 ? 'partial' : 'debt');
+    } else if (totalToApply > 0.01 && orderRem > 0.01) {
+      const applied = Math.min(orderRem, totalToApply);
+      const newRemaining = Math.max(0, roundMoney(orderRem - applied));
+      const newPaid = roundMoney(Number(order.total_amount) - newRemaining);
+      const newStatus = newRemaining <= 0.01 ? 'paid' : (newPaid > 0.01 ? 'partial' : 'debt');
       const patch = {
         paid_amount: newPaid,
-        remaining_debt: newRemaining,
+        remaining_debt: newRemaining <= 0.01 ? 0 : newRemaining,
         payment_status: newStatus,
       };
       Object.assign(order, patch);
       orderUpdates.push({ orderId: order.id, data: patch });
-      remainingPayment = Number((remainingPayment - applied).toFixed(2));
+      totalToApply = roundMoney(totalToApply - applied);
     }
   }
 
