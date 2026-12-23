@@ -1,15 +1,22 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { laundryStore, deleteLaundryCustomer, editLaundryCustomer, getEffectiveOrderPaymentStatus } from '../../store/laundryDb.js'
+import { computed, ref, watch } from 'vue'
+import { laundryStore, deleteLaundryCustomer, editLaundryCustomer, getEffectiveOrderPaymentStatus, customerOrderCountMap } from '../../store/laundryDb.js'
 import LaundryMessageModal from '../../components/LaundryMessageModal.vue'
 import { sanitizePhoneInput, isValidPhone, getPhoneError } from '../../utils/phoneValidation.js'
 import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
+import { useIsDesktop } from '../../composables/useIsDesktop.js'
+import { formatArDateTime } from '../../utils/formatters.js'
 import { Users, Search, Trash2, Edit2, AlertTriangle, Phone, X, Filter, Eye, Clock, Truck, CheckCircle2, Check, ShoppingBag, Wallet, Send, Receipt } from 'lucide-vue-next'
-import { format } from 'date-fns'
-import { ar } from 'date-fns/locale'
 
+const { isDesktop } = useIsDesktop()
+const PAGE_SIZE = 40
 const searchQuery = ref('')
 const showDebtorsOnly = ref(false)
+const visibleLimit = ref(PAGE_SIZE)
+
+watch([searchQuery, showDebtorsOnly], () => {
+  visibleLimit.value = PAGE_SIZE
+})
 const customerToDelete = ref(null)
 const deleteWithOrders = ref(false)
 
@@ -76,18 +83,23 @@ const filteredCustomers = computed(() => {
   return list.filter(c => c.name.toLowerCase().includes(q))
 })
 
-const formatDate = (isoStr) => {
-  if (!isoStr) return 'غير معروف'
-  try {
-    return format(new Date(isoStr), 'dd MMM yyyy - hh:mm a', { locale: ar })
-  } catch (e) {
-    return isoStr
-  }
-}
+const formatDate = (isoStr) => formatArDateTime(isoStr, 'غير معروف')
 
 const getOrderCount = (custId) => {
-  return laundryStore.orders.filter(o => o.customer_id === custId).length
+  return customerOrderCountMap.value.get(custId) || 0
 }
+
+const displayedCustomerRows = computed(() => {
+  return filteredCustomers.value.slice(0, visibleLimit.value).map(cust => ({
+    cust,
+    orderCount: getOrderCount(cust.id),
+    dateLabel: formatDate(cust.created_at)
+  }))
+})
+
+const hasMoreCustomers = computed(() => filteredCustomers.value.length > visibleLimit.value)
+const showMoreCustomers = () => { visibleLimit.value += PAGE_SIZE }
+const showAllCustomers = () => { visibleLimit.value = filteredCustomers.value.length }
 
 const confirmDelete = (cust) => {
   customerToDelete.value = cust
@@ -185,7 +197,7 @@ const openCustomerInvoice = (cust) => {
     </div>
 
     <!-- Desktop View -->
-    <div class="hidden md:block bg-white/90 backdrop-blur-xl rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-200/70 overflow-hidden">
+    <div v-if="isDesktop" class="bg-white/95 rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-200/70 overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-right">
           <thead class="bg-slate-50/90 text-slate-600 text-xs uppercase font-extrabold border-b border-slate-200/80">
@@ -199,7 +211,7 @@ const openCustomerInvoice = (cust) => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="cust in filteredCustomers" :key="cust.id" class="hover:bg-emerald-50/30 transition-colors" style="content-visibility: auto; contain-intrinsic-size: 72px;">
+            <tr v-for="{ cust, orderCount, dateLabel } in displayedCustomerRows" :key="cust.id" class="hover:bg-emerald-50/30 transition-colors">
               <td class="px-5 py-4">
                 <div class="flex items-center gap-3">
                   <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200/70 text-slate-700 font-black text-sm flex items-center justify-center shrink-0">
@@ -234,7 +246,7 @@ const openCustomerInvoice = (cust) => {
               </td>
               <td class="px-5 py-4 text-center">
                 <span class="inline-flex items-center justify-center min-w-[2rem] px-2.5 py-1 rounded-xl bg-slate-100 font-extrabold text-slate-700 text-xs tabular-nums">
-                  {{ getOrderCount(cust.id) }}
+                  {{ orderCount }}
                 </span>
               </td>
               <td class="px-5 py-4 text-center font-black tabular-nums" dir="ltr">
@@ -248,7 +260,7 @@ const openCustomerInvoice = (cust) => {
                   0.0 ₪
                 </span>
               </td>
-              <td class="px-5 py-4 text-slate-400 text-xs font-medium">{{ formatDate(cust.created_at) }}</td>
+              <td class="px-5 py-4 text-slate-400 text-xs font-medium">{{ dateLabel }}</td>
               <td class="px-5 py-4 text-center">
                 <div class="flex justify-center items-center gap-1.5">
                   <button
@@ -286,8 +298,8 @@ const openCustomerInvoice = (cust) => {
     </div>
 
     <!-- Mobile View -->
-    <div class="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div v-for="cust in filteredCustomers" :key="'mob-'+cust.id" class="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-5 relative" style="content-visibility: auto; contain-intrinsic-size: 160px;">
+    <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div v-for="{ cust, orderCount } in displayedCustomerRows" :key="'mob-'+cust.id" class="bg-white/95 rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-5 relative">
         <div class="absolute top-4 left-4 flex gap-1.5">
           <button
             @click="openCustomerMessageModal(cust)"
@@ -338,7 +350,7 @@ const openCustomerInvoice = (cust) => {
         <div class="mt-4 flex items-center justify-between bg-slate-50/90 p-3 rounded-2xl border border-slate-100">
           <div class="text-center flex-1 border-l border-slate-200">
             <p class="text-[10px] font-bold text-slate-500">الطلبات</p>
-            <p class="font-black text-slate-800 tabular-nums">{{ getOrderCount(cust.id) }}</p>
+            <p class="font-black text-slate-800 tabular-nums">{{ orderCount }}</p>
           </div>
           <div class="text-center flex-1">
             <p class="text-[10px] font-bold text-slate-500">الدين / الرصيد</p>
@@ -356,6 +368,24 @@ const openCustomerInvoice = (cust) => {
       <div v-if="filteredCustomers.length === 0" class="sm:col-span-2 text-center py-12 text-slate-400 bg-white rounded-3xl border border-dashed border-slate-200 font-bold">
         لا يوجد زبائن مطابقين
       </div>
+    </div>
+
+    <!-- Pagination Bar -->
+    <div v-if="hasMoreCustomers" class="flex flex-wrap items-center justify-center gap-3 pt-2">
+      <button
+        type="button"
+        @click="showMoreCustomers"
+        class="px-6 py-3 rounded-2xl bg-white border-2 border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50 text-emerald-800 font-extrabold text-sm shadow-sm transition-all active:scale-95"
+      >
+        عرض المزيد ({{ displayedCustomerRows.length }} من {{ filteredCustomers.length }})
+      </button>
+      <button
+        type="button"
+        @click="showAllCustomers"
+        class="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
+      >
+        عرض الكل
+      </button>
     </div>
 
     <!-- Delete Modal -->

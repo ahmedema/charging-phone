@@ -163,11 +163,7 @@ const closeMobile = () => { isMobileMenuOpen.value = false }
 
     <!-- Main Content -->
     <main class="flex-1 w-full max-w-7xl mx-auto p-4 md:p-8 overflow-x-hidden relative z-10">
-      <router-view v-slot="{ Component }">
-        <transition name="page" mode="out-in">
-          <component :is="Component" />
-        </transition>
-      </router-view>
+      <router-view />
     </main>
   </div>
 </template>

@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue';
+import { reactive, ref, computed } from 'vue';
 import { supabase } from '../supabase.js';
 import { enqueueLaundry, loadLaundryQueue } from './laundryOfflineQueue.js';
 
@@ -62,59 +62,101 @@ const uid = () => Date.now().toString() + Math.random().toString(36).slice(2, 7)
 const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 
 /**
- * Computes effective order payment status, paid amount, and remaining debt
- * by reconciling customer's actual `total_debt` against their unpaid orders
- * (oldest unpaid debt settled first).
+ * Single-pass O(N) map of effective payment state for every order,
+ * reconciling each customer's actual `total_debt` against unpaid orders.
  */
-export const getEffectiveOrderState = (order) => {
-  const total = roundMoney(order?.total_amount);
-  const rawPaid = roundMoney(order?.paid_amount);
-  const rawRem = roundMoney(order?.remaining_debt);
-
-  if (!order) {
-    return { payment_status: 'debt', paid_amount: 0, remaining_debt: 0 };
-  }
-  if (rawRem <= 0.01 || order.payment_status === 'paid') {
-    return { payment_status: 'paid', paid_amount: total, remaining_debt: 0 };
+export const effectiveOrderStatesMap = computed(() => {
+  const map = new Map();
+  const custMap = new Map();
+  for (const c of laundryStore.customers) {
+    custMap.set(c.id, c);
   }
 
-  const cust = laundryStore.customers.find(c => c.id === order.customer_id);
-  if (!cust) {
-    const status = order.payment_status || (rawPaid > 0.01 ? 'partial' : 'debt');
-    return { payment_status: status, paid_amount: rawPaid, remaining_debt: rawRem };
+  const unpaidByCust = new Map();
+  for (const o of laundryStore.orders) {
+    const total = roundMoney(o.total_amount);
+    const rawPaid = roundMoney(o.paid_amount);
+    const rawRem = roundMoney(o.remaining_debt);
+
+    if (rawRem <= 0.01 || o.payment_status === 'paid') {
+      map.set(o.id, { payment_status: 'paid', paid_amount: total, remaining_debt: 0 });
+      continue;
+    }
+
+    const cust = custMap.get(o.customer_id);
+    if (!cust) {
+      const status = o.payment_status || (rawPaid > 0.01 ? 'partial' : 'debt');
+      map.set(o.id, { payment_status: status, paid_amount: rawPaid, remaining_debt: rawRem });
+      continue;
+    }
+
+    const actualDebt = Math.max(0, roundMoney(cust.total_debt));
+    if (actualDebt <= 0.01) {
+      map.set(o.id, { payment_status: 'paid', paid_amount: total, remaining_debt: 0 });
+      continue;
+    }
+
+    let list = unpaidByCust.get(cust.id);
+    if (!list) {
+      list = [];
+      unpaidByCust.set(cust.id, list);
+    }
+    list.push(o);
   }
 
-  const actualDebt = Math.max(0, roundMoney(cust.total_debt));
-  if (actualDebt <= 0.01) {
-    return { payment_status: 'paid', paid_amount: total, remaining_debt: 0 };
-  }
+  for (const [custId, list] of unpaidByCust.entries()) {
+    const cust = custMap.get(custId);
+    const actualDebt = Math.max(0, roundMoney(cust.total_debt));
+    list.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
-  const unpaidOrders = laundryStore.orders
-    .filter(o => o.customer_id === cust.id && roundMoney(o.remaining_debt) > 0.01 && o.payment_status !== 'paid')
-    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    let sumUnpaidRem = 0;
+    for (const o of list) sumUnpaidRem += roundMoney(o.remaining_debt);
+    sumUnpaidRem = roundMoney(sumUnpaidRem);
+    let excessPaid = Math.max(0, roundMoney(sumUnpaidRem - actualDebt));
 
-  const sumUnpaidRem = roundMoney(unpaidOrders.reduce((s, o) => s + roundMoney(o.remaining_debt), 0));
-  let excessPaid = Math.max(0, roundMoney(sumUnpaidRem - actualDebt));
+    for (const o of list) {
+      const total = roundMoney(o.total_amount);
+      const oRem = roundMoney(o.remaining_debt);
+      const applied = Math.min(oRem, excessPaid);
+      excessPaid = roundMoney(excessPaid - applied);
 
-  for (const o of unpaidOrders) {
-    const oRem = roundMoney(o.remaining_debt);
-    const applied = Math.min(oRem, excessPaid);
-    excessPaid = roundMoney(excessPaid - applied);
-
-    if (o.id === order.id) {
       const effRem = Math.max(0, roundMoney(oRem - applied));
       const effPaid = Math.max(0, roundMoney(total - effRem));
       const effStatus = effRem <= 0.01 ? 'paid' : (effPaid > 0.01 ? 'partial' : 'debt');
-      return {
+
+      map.set(o.id, {
         payment_status: effStatus,
         paid_amount: effPaid,
         remaining_debt: effRem <= 0.01 ? 0 : effRem,
-      };
+      });
     }
   }
 
-  const status = order.payment_status || (rawPaid > 0.01 ? 'partial' : 'debt');
-  return { payment_status: status, paid_amount: rawPaid, remaining_debt: rawRem };
+  return map;
+});
+
+/**
+ * Single-pass O(N) map of order count per customer_id.
+ */
+export const customerOrderCountMap = computed(() => {
+  const counts = new Map();
+  for (const o of laundryStore.orders) {
+    if (o.customer_id) {
+      counts.set(o.customer_id, (counts.get(o.customer_id) || 0) + 1);
+    }
+  }
+  return counts;
+});
+
+export const getEffectiveOrderState = (order) => {
+  if (!order) {
+    return { payment_status: 'debt', paid_amount: 0, remaining_debt: 0 };
+  }
+  return effectiveOrderStatesMap.value.get(order.id) || {
+    payment_status: order.payment_status || 'debt',
+    paid_amount: roundMoney(order.paid_amount),
+    remaining_debt: roundMoney(order.remaining_debt),
+  };
 };
 
 export const getEffectiveOrderPaymentStatus = (order) => {

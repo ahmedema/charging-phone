@@ -1,13 +1,20 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { laundryStore, deleteLaundryOrder, updateOrderStatus, updateLaundryOrder, addLaundryPayment, getEffectiveOrderState } from '../../store/laundryDb.js'
 import { buildInvoiceUrl } from '../../utils/invoiceLink.js'
+import { useIsDesktop } from '../../composables/useIsDesktop.js'
+import { formatArDateTime } from '../../utils/formatters.js'
 import { BookOpen, Search, Trash2, Edit, AlertTriangle, X, Check, CheckCircle, Clock, Truck, MessageSquare, Send, Wallet } from 'lucide-vue-next'
-import { format } from 'date-fns'
-import { ar } from 'date-fns/locale'
 
+const { isDesktop } = useIsDesktop()
+const PAGE_SIZE = 40
 const searchQuery = ref('')
+const visibleLimit = ref(PAGE_SIZE)
 const orderToDelete = ref(null)
+
+watch(searchQuery, () => {
+  visibleLimit.value = PAGE_SIZE
+})
 
 const statusOptions = [
   { id: 'new', name: 'جديد', icon: Clock },
@@ -24,14 +31,19 @@ const filteredOrders = computed(() => {
   )
 })
 
-const formatDate = (isoStr) => {
-  if (!isoStr) return ''
-  try {
-    return format(new Date(isoStr), 'dd MMM yyyy - hh:mm a', { locale: ar })
-  } catch (e) {
-    return isoStr
-  }
-}
+const formatDate = (isoStr) => formatArDateTime(isoStr, '')
+
+const displayedOrderRows = computed(() => {
+  return filteredOrders.value.slice(0, visibleLimit.value).map(order => ({
+    order,
+    eff: getEffectiveOrderState(order),
+    dateLabel: formatDate(order.created_at)
+  }))
+})
+
+const hasMoreOrders = computed(() => filteredOrders.value.length > visibleLimit.value)
+const showMoreOrders = () => { visibleLimit.value += PAGE_SIZE }
+const showAllOrders = () => { visibleLimit.value = filteredOrders.value.length }
 
 const paymentLabel = (p) => ({ paid: 'مدفوع كامل', partial: 'دفع جزئي', debt: 'دين' }[p] || p)
 const paymentClass = (p) => ({
@@ -303,7 +315,7 @@ const sendSmsReceipt = (order) => {
     </div>
 
     <!-- Desktop View (Table) -->
-    <div class="hidden md:block bg-white/90 backdrop-blur-xl rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-200/70 overflow-hidden">
+    <div v-if="isDesktop" class="bg-white/95 rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-200/70 overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-right">
           <thead class="bg-slate-50/90 text-slate-600 text-xs uppercase font-extrabold border-b border-slate-200/80">
@@ -319,15 +331,15 @@ const sendSmsReceipt = (order) => {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr v-for="order in filteredOrders" :key="order.id" class="hover:bg-emerald-50/30 transition-colors">
-              <td class="px-5 py-4 text-slate-500 font-mono text-xs whitespace-nowrap" dir="ltr">{{ formatDate(order.created_at) }}</td>
+            <tr v-for="{ order, eff, dateLabel } in displayedOrderRows" :key="order.id" class="hover:bg-emerald-50/30 transition-colors">
+              <td class="px-5 py-4 text-slate-500 font-mono text-xs whitespace-nowrap" dir="ltr">{{ dateLabel }}</td>
               <td class="px-5 py-4 font-extrabold text-slate-800">{{ order.customer_name }}</td>
               <td class="px-5 py-4 text-center font-black text-teal-700 tabular-nums" dir="ltr">{{ Number(order.total_amount).toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).paid_amount.toFixed(1) }}</td>
-              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).remaining_debt.toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-emerald-600 tabular-nums" dir="ltr">{{ eff.paid_amount.toFixed(1) }}</td>
+              <td class="px-5 py-4 text-center font-extrabold text-red-500 tabular-nums" dir="ltr">{{ eff.remaining_debt.toFixed(1) }}</td>
               <td class="px-5 py-4 text-center">
-                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderState(order).payment_status)">
-                  {{ paymentLabel(getEffectiveOrderState(order).payment_status) }}
+                <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(eff.payment_status)">
+                  {{ paymentLabel(eff.payment_status) }}
                 </span>
               </td>
               <td class="px-5 py-4 text-center">
@@ -351,7 +363,7 @@ const sendSmsReceipt = (order) => {
                     </div>
                   </div>
                   <button
-                    v-if="getEffectiveOrderState(order).payment_status !== 'paid'"
+                    v-if="eff.payment_status !== 'paid'"
                     @click="confirmSettleOrder(order)"
                     class="p-2 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 border border-teal-200/60 transition-all"
                     title="تسديد قيمة هذا الطلب"
@@ -376,8 +388,8 @@ const sendSmsReceipt = (order) => {
     </div>
 
     <!-- Mobile View (Cards) -->
-    <div class="md:hidden space-y-3.5">
-      <div v-for="order in filteredOrders" :key="'mob-'+order.id" class="bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-4 space-y-3 relative">
+    <div v-else class="space-y-3.5">
+      <div v-for="{ order, eff, dateLabel } in displayedOrderRows" :key="'mob-'+order.id" class="bg-white/95 rounded-3xl shadow-[0_6px_24px_rgb(0,0,0,0.04)] border border-slate-200/80 p-4 space-y-3 relative">
 
         <div class="absolute top-4 left-4 flex gap-1.5">
           <div class="relative group">
@@ -391,7 +403,7 @@ const sendSmsReceipt = (order) => {
             </div>
           </div>
           <button
-            v-if="getEffectiveOrderState(order).payment_status !== 'paid'"
+            v-if="eff.payment_status !== 'paid'"
             @click="confirmSettleOrder(order)"
             class="text-teal-700 bg-teal-50 border border-teal-200/60 p-2 rounded-xl"
             title="تسديد الطلب"
@@ -408,7 +420,7 @@ const sendSmsReceipt = (order) => {
 
         <div class="pl-28">
           <h3 class="font-extrabold text-slate-900">{{ order.customer_name }}</h3>
-          <p class="text-[11px] text-slate-400 mt-0.5 font-medium" dir="ltr">{{ formatDate(order.created_at) }}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5 font-medium" dir="ltr">{{ dateLabel }}</p>
         </div>
 
         <div class="grid grid-cols-3 gap-2 bg-slate-50/90 rounded-2xl p-2.5 border border-slate-100 text-center">
@@ -418,17 +430,17 @@ const sendSmsReceipt = (order) => {
           </div>
           <div class="border-x border-slate-200">
             <p class="text-[10px] font-bold text-slate-500">المدفوع</p>
-            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).paid_amount.toFixed(1) }}</p>
+            <p class="font-black text-emerald-600 text-xs tabular-nums" dir="ltr">{{ eff.paid_amount.toFixed(1) }}</p>
           </div>
           <div>
             <p class="text-[10px] font-bold text-slate-500">الباقي (دين)</p>
-            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ getEffectiveOrderState(order).remaining_debt.toFixed(1) }}</p>
+            <p class="font-black text-red-500 text-xs tabular-nums" dir="ltr">{{ eff.remaining_debt.toFixed(1) }}</p>
           </div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(getEffectiveOrderState(order).payment_status)">
-            {{ paymentLabel(getEffectiveOrderState(order).payment_status) }}
+          <span class="px-2.5 py-1 text-[10px] font-extrabold rounded-xl border" :class="paymentClass(eff.payment_status)">
+            {{ paymentLabel(eff.payment_status) }}
           </span>
           <select :value="order.order_status" @change="e => handleStatusChange(order, e.target.value)"
             class="text-xs font-extrabold border rounded-xl px-2.5 py-1 outline-none transition-colors"
@@ -440,6 +452,24 @@ const sendSmsReceipt = (order) => {
       <div v-if="filteredOrders.length === 0" class="text-center py-12 text-slate-400 bg-white rounded-3xl border border-dashed border-slate-200 font-bold">
         لا توجد طلبات مطابقة
       </div>
+    </div>
+
+    <!-- Pagination Bar -->
+    <div v-if="hasMoreOrders" class="flex flex-wrap items-center justify-center gap-3 pt-2">
+      <button
+        type="button"
+        @click="showMoreOrders"
+        class="px-6 py-3 rounded-2xl bg-white border-2 border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50 text-emerald-800 font-extrabold text-sm shadow-sm transition-all active:scale-95"
+      >
+        عرض المزيد ({{ displayedOrderRows.length }} من {{ filteredOrders.length }})
+      </button>
+      <button
+        type="button"
+        @click="showAllOrders"
+        class="px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
+      >
+        عرض الكل
+      </button>
     </div>
 
     <!-- Settle Order Modal -->
